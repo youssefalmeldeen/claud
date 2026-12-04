@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CardSense</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_transactions">Transactions</string>
+    <string name="tab_analytics">Analytics</string>
+    <string name="tab_cards">Cards</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="home_month_spent">Spent this month</string>
+    <string name="home_budget_of">of %1$s budget</string>
+    <string name="home_remaining">Remaining: %1$s</string>
+    <string name="home_over_budget">Over budget by %1$s</string>
+    <string name="home_no_budget">No monthly budget set</string>
+    <string name="home_set_budget">Set budget</string>
+    <string name="home_edit_budget">Edit budget</string>
+    <string name="stat_today">Today</string>
+    <string name="stat_week">This week</string>
+    <string name="stat_count">Transactions</string>
+    <string name="stat_avg_daily">Daily average</string>
+    <string name="stat_top_card">Top card</string>
+    <string name="home_daily_chart">Daily spending this month</string>
+    <string name="home_recent">Recent transactions</string>
+    <string name="see_all">See all</string>
+    <string name="chart_description">Bar chart of daily spending; highest day %1$s</string>
+
+    <string name="empty_title">No transactions yet</string>
+    <string name="empty_body">Bank SMS detection arrives in the next build. Load demo data to explore the app.</string>
+    <string name="load_demo">Load demo data</string>
+    <string name="clear_demo">Remove demo data</string>
+    <string name="demo_banner">Showing demo data. Remove it from Settings.</string>
+    <string name="demo_badge">Demo</string>
+
+    <string name="status_declined">Declined</string>
+    <string name="status_reversed">Reversed</string>
+    <string name="status_review">Needs review</string>
+    <string name="status_excluded">Excluded</string>
+    <string name="type_refund">Refund</string>
+    <string name="type_atm">ATM</string>
+    <string name="type_fee">Fee</string>
+    <string name="type_online">Online</string>
+    <string name="search_hint">Search merchant or note</string>
+    <string name="no_results">No matching transactions</string>
+
+    <string name="analytics_month_total">Net spending this month</string>
+    <string name="analytics_by_card">Spending by card</string>
+    <string name="analytics_by_category">Spending by category</string>
+    <string name="analytics_prototype">Prototype view. Comparisons, trends and estimates arrive in Phase 5.</string>
+    <string name="unknown_card">Unknown card</string>
+    <string name="uncategorized">Uncategorized</string>
+
+    <string name="cards_add">Add card</string>
+    <string name="cards_empty">No cards yet. Add one with its last 4 digits.</string>
+    <string name="card_bank">Bank</string>
+    <string name="card_last4">Last 4 digits</string>
+    <string name="card_nickname">Nickname</string>
+    <string name="card_last4_help">Only the last 4 digits are stored. Never enter the full card number.</string>
+    <string name="card_error_last4">Enter exactly 4 digits</string>
+    <string name="card_error_nickname">Enter a nickname</string>
+    <string name="card_error_duplicate">This card already exists</string>
+    <string name="cards_month">This month: %1$s</string>
+    <string name="card_delete_title">Delete this card?</string>
+    <string name="card_delete_body">Its transactions stay, but will no longer be linked to a card.</string>
+
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+
+    <string name="budget_dialog_title">Monthly budget (EGP)</string>
+    <string name="budget_error">Enter an amount greater than zero</string>
+
+    <string name="settings_budget">Budget</string>
+    <string name="settings_monthly_budget">Monthly budget</string>
+    <string name="settings_not_set">Not set</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_system">System</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_en" translatable="false">English</string>
+    <string name="lang_ar" translatable="false">العربية</string>
+    <string name="settings_demo">Demo data</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="privacy_note">All data stays on this phone in an encrypted database. CardSense has no internet permission and never uploads anything.</string>
+    <string name="delete_all">Delete all data</string>
+    <string name="delete_all_confirm">This permanently deletes every card, transaction, budget and the encryption key. The app will close.</string>
+    <string name="version_label">Version %1$s</string>
+
+    <!-- Phase 2: SMS -->
+    <string name="sms_title">Automatic tracking is off</string>
+    <string name="sms_body">CardSense can read bank SMS as they arrive and log your spending. Messages are processed only on this phone. OTPs and personal messages are ignored and never stored.</string>
+    <string name="sms_enable">Turn on</string>
+    <string name="sms_denied">SMS permission is off. Enable it in App info → Permissions. If the option is greyed out, open App info → ⋮ → Allow restricted settings first.</string>
+    <string name="sms_on">Automatic tracking is on</string>
+    <string name="settings_sms">Bank SMS</string>
+    <string name="import_past">Import past bank messages (90 days)</string>
+    <string name="import_running">Importing…</string>
+    <string name="import_result">Scanned %1$d messages: %2$d added, %3$d to review, %4$d already added.</string>
+    <string name="import_denied">Reading past messages needs the SMS read permission.</string>
+    <string name="review_banner">Needs review: %1$d</string>
+    <string name="review_title">Review</string>
+    <string name="review_empty">Nothing to review</string>
+    <string name="review_confirm">Confirm</string>
+    <string name="review_not_spending">Not spending</string>
+    <string name="review_discard">Discard</string>
+    <string name="review_sent">I sent it</string>
+    <string name="review_received">I received it</string>
+    <string name="review_own">Between my accounts</string>
+    <string name="review_sms_label">Original message</string>
+    <string name="review_parsed_as">Read as: %1$s</string>
+    <string name="back">Back</string>
+    <string name="paste_sms">Paste SMS</string>
+    <string name="paste_title">Add from a bank SMS</string>
+    <string name="paste_hint">Paste the full message text</string>
+    <string name="paste_add">Add</string>
+    <string name="paste_added">Transaction added</string>
+    <string name="paste_review">Added to the review list</string>
+    <string name="paste_duplicate">This message was already added</string>
+    <string name="paste_otp">This looks like a one-time code, so it was ignored.</string>
+    <string name="paste_not_txn">No transaction found in this message</string>
+    <string name="type_purchase">Purchase</string>
+    <string name="type_reversal">Reversal</string>
+    <string name="type_transfer_out">Transfer sent</string>
+    <string name="type_transfer_in">Transfer received</string>
+    <string name="type_transfer_own">Own-account transfer</string>
+    <string name="account_badge">Account</string>
+</resources>

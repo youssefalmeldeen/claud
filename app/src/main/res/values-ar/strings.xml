@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CardSense</string>
+
+    <string name="tab_home">الرئيسية</string>
+    <string name="tab_transactions">المعاملات</string>
+    <string name="tab_analytics">التحليلات</string>
+    <string name="tab_cards">البطاقات</string>
+    <string name="tab_settings">الإعدادات</string>
+
+    <string name="home_month_spent">إنفاق هذا الشهر</string>
+    <string name="home_budget_of">من ميزانية %1$s</string>
+    <string name="home_remaining">المتبقي: %1$s</string>
+    <string name="home_over_budget">تجاوزت الميزانية بمقدار %1$s</string>
+    <string name="home_no_budget">لم يتم تحديد ميزانية شهرية</string>
+    <string name="home_set_budget">حدد الميزانية</string>
+    <string name="home_edit_budget">تعديل الميزانية</string>
+    <string name="stat_today">اليوم</string>
+    <string name="stat_week">هذا الأسبوع</string>
+    <string name="stat_count">المعاملات</string>
+    <string name="stat_avg_daily">المتوسط اليومي</string>
+    <string name="stat_top_card">البطاقة الأعلى</string>
+    <string name="home_daily_chart">الإنفاق اليومي هذا الشهر</string>
+    <string name="home_recent">أحدث المعاملات</string>
+    <string name="see_all">عرض الكل</string>
+    <string name="chart_description">رسم بياني للإنفاق اليومي، أعلى يوم %1$s</string>
+
+    <string name="empty_title">لا توجد معاملات بعد</string>
+    <string name="empty_body">رصد رسائل البنك سيُضاف في الإصدار القادم. حمّل بيانات تجريبية لاستكشاف التطبيق.</string>
+    <string name="load_demo">تحميل بيانات تجريبية</string>
+    <string name="clear_demo">حذف البيانات التجريبية</string>
+    <string name="demo_banner">يتم عرض بيانات تجريبية. يمكنك حذفها من الإعدادات.</string>
+    <string name="demo_badge">تجريبي</string>
+
+    <string name="status_declined">مرفوضة</string>
+    <string name="status_reversed">ملغاة</string>
+    <string name="status_review">تحتاج مراجعة</string>
+    <string name="status_excluded">مستبعدة</string>
+    <string name="type_refund">استرداد</string>
+    <string name="type_atm">صراف آلي</string>
+    <string name="type_fee">رسوم</string>
+    <string name="type_online">أونلاين</string>
+    <string name="search_hint">ابحث بالتاجر أو الملاحظة</string>
+    <string name="no_results">لا توجد معاملات مطابقة</string>
+
+    <string name="analytics_month_total">صافي الإنفاق هذا الشهر</string>
+    <string name="analytics_by_card">الإنفاق حسب البطاقة</string>
+    <string name="analytics_by_category">الإنفاق حسب الفئة</string>
+    <string name="analytics_prototype">عرض مبدئي. المقارنات والاتجاهات والتقديرات في المرحلة الخامسة.</string>
+    <string name="unknown_card">بطاقة غير معروفة</string>
+    <string name="uncategorized">بدون فئة</string>
+
+    <string name="cards_add">إضافة بطاقة</string>
+    <string name="cards_empty">لا توجد بطاقات بعد. أضف بطاقة بآخر 4 أرقام.</string>
+    <string name="card_bank">البنك</string>
+    <string name="card_last4">آخر 4 أرقام</string>
+    <string name="card_nickname">اسم مختصر</string>
+    <string name="card_last4_help">يتم حفظ آخر 4 أرقام فقط. لا تُدخل رقم البطاقة كاملاً.</string>
+    <string name="card_error_last4">أدخل 4 أرقام بالضبط</string>
+    <string name="card_error_nickname">أدخل اسمًا مختصرًا</string>
+    <string name="card_error_duplicate">هذه البطاقة موجودة بالفعل</string>
+    <string name="cards_month">هذا الشهر: %1$s</string>
+    <string name="card_delete_title">حذف هذه البطاقة؟</string>
+    <string name="card_delete_body">ستبقى معاملاتها، لكن لن تكون مرتبطة ببطاقة.</string>
+
+    <string name="save">حفظ</string>
+    <string name="cancel">إلغاء</string>
+    <string name="delete">حذف</string>
+
+    <string name="budget_dialog_title">الميزانية الشهرية (ج.م)</string>
+    <string name="budget_error">أدخل مبلغًا أكبر من صفر</string>
+
+    <string name="settings_budget">الميزانية</string>
+    <string name="settings_monthly_budget">الميزانية الشهرية</string>
+    <string name="settings_not_set">غير محددة</string>
+    <string name="settings_appearance">المظهر</string>
+    <string name="theme_dark">داكن</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_system">النظام</string>
+    <string name="settings_language">اللغة</string>
+    <string name="lang_system">لغة النظام</string>
+    <string name="settings_demo">البيانات التجريبية</string>
+    <string name="settings_privacy">الخصوصية</string>
+    <string name="privacy_note">كل البيانات تبقى على هذا الهاتف في قاعدة بيانات مشفرة. لا يملك CardSense صلاحية الإنترنت ولا يرفع أي شيء.</string>
+    <string name="delete_all">حذف جميع البيانات</string>
+    <string name="delete_all_confirm">سيتم حذف كل البطاقات والمعاملات والميزانيات ومفتاح التشفير نهائيًا، ثم سيُغلق التطبيق.</string>
+    <string name="version_label">الإصدار %1$s</string>
+
+    <!-- Phase 2: SMS -->
+    <string name="sms_title">التتبع التلقائي متوقف</string>
+    <string name="sms_body">يمكن لـ CardSense قراءة رسائل البنك عند وصولها وتسجيل مصروفاتك. تتم معالجة الرسائل على هذا الهاتف فقط، ويتم تجاهل رموز التحقق والرسائل الشخصية ولا تُحفظ أبدًا.</string>
+    <string name="sms_enable">تشغيل</string>
+    <string name="sms_denied">صلاحية الرسائل متوقفة. فعّلها من معلومات التطبيق ← الأذونات. إذا كان الخيار غير متاح، افتح معلومات التطبيق ← ⋮ ← السماح بالإعدادات المقيدة أولاً.</string>
+    <string name="sms_on">التتبع التلقائي يعمل</string>
+    <string name="settings_sms">رسائل البنك</string>
+    <string name="import_past">استيراد رسائل البنك السابقة (90 يومًا)</string>
+    <string name="import_running">جارٍ الاستيراد…</string>
+    <string name="import_result">تم فحص %1$d رسالة: أُضيفت %2$d، و%3$d للمراجعة، و%4$d مضافة من قبل.</string>
+    <string name="import_denied">قراءة الرسائل السابقة تحتاج إلى صلاحية قراءة الرسائل.</string>
+    <string name="review_banner">بحاجة إلى مراجعة: %1$d</string>
+    <string name="review_title">المراجعة</string>
+    <string name="review_empty">لا يوجد ما يحتاج مراجعة</string>
+    <string name="review_confirm">تأكيد</string>
+    <string name="review_not_spending">ليست مصروفًا</string>
+    <string name="review_discard">تجاهل</string>
+    <string name="review_sent">أنا أرسلتها</string>
+    <string name="review_received">أنا استلمتها</string>
+    <string name="review_own">بين حساباتي</string>
+    <string name="review_sms_label">الرسالة الأصلية</string>
+    <string name="review_parsed_as">فُهمت على أنها: %1$s</string>
+    <string name="back">رجوع</string>
+    <string name="paste_sms">لصق رسالة</string>
+    <string name="paste_title">إضافة من رسالة بنك</string>
+    <string name="paste_hint">الصق نص الرسالة كاملاً</string>
+    <string name="paste_add">إضافة</string>
+    <string name="paste_added">تمت إضافة المعاملة</string>
+    <string name="paste_review">أُضيفت إلى قائمة المراجعة</string>
+    <string name="paste_duplicate">هذه الرسالة مضافة من قبل</string>
+    <string name="paste_otp">تبدو هذه رسالة رمز تحقق، لذلك تم تجاهلها.</string>
+    <string name="paste_not_txn">لم يتم العثور على معاملة في هذه الرسالة</string>
+    <string name="type_purchase">شراء</string>
+    <string name="type_reversal">عكس عملية</string>
+    <string name="type_transfer_out">تحويل مُرسل</string>
+    <string name="type_transfer_in">تحويل مُستلم</string>
+    <string name="type_transfer_own">تحويل بين حساباتي</string>
+    <string name="account_badge">حساب</string>
+</resources>
