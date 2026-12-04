@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.cardsense.app.BuildConfig
 import com.cardsense.app.R
+import com.cardsense.app.notify.NotificationPermissionCard
 import com.cardsense.app.sms.AutoTrackingCard
 import com.cardsense.app.sms.hasPermission
 import com.cardsense.app.sms.rememberReceiveSmsGranted
@@ -74,6 +78,9 @@ data class SettingsUiState(
     val theme: ThemeMode = ThemeMode.DARK,
     val budgetMinor: Long? = null,
     val demoActive: Boolean = false,
+    val autoRecord: Boolean = true,
+    val notifyTransactions: Boolean = true,
+    val notifyBudget: Boolean = true,
 )
 
 @HiltViewModel
@@ -90,12 +97,18 @@ class SettingsViewModel @Inject constructor(
         budgets.observeMonthlyOverall(),
         demo.observeActive(),
     ) { theme, budget, demoActive -> SettingsUiState(theme, budget?.limitMinor, demoActive) }
+        .combine(combine(settings.autoRecord, settings.notifyTransactions, settings.notifyBudget) { a, t, b -> Triple(a, t, b) }) { s, (a, t, b) ->
+            s.copy(autoRecord = a, notifyTransactions = t, notifyBudget = b)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     private val _wiped = MutableStateFlow(false)
     val wiped: StateFlow<Boolean> = _wiped.asStateFlow()
 
     fun setTheme(mode: ThemeMode) = viewModelScope.launch { settings.setThemeMode(mode) }
+    fun setAutoRecord(on: Boolean) = viewModelScope.launch { settings.setAutoRecord(on) }
+    fun setNotifyTransactions(on: Boolean) = viewModelScope.launch { settings.setNotifyTransactions(on) }
+    fun setNotifyBudget(on: Boolean) = viewModelScope.launch { settings.setNotifyBudget(on) }
     fun setBudget(minor: Long) = viewModelScope.launch { budgets.setMonthlyOverall(minor, "EGP") }
     fun loadDemo() = viewModelScope.launch { demo.load() }
     fun clearDemo() = viewModelScope.launch { demo.clear() }
@@ -208,6 +221,21 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
         }
 
         item {
+            SectionCard(title = stringResource(R.string.settings_tracking)) {
+                ToggleRow(stringResource(R.string.setting_auto_record), stringResource(R.string.setting_auto_record_help), state.autoRecord, vm::setAutoRecord)
+            }
+        }
+
+        item {
+            SectionCard(title = stringResource(R.string.settings_notifications)) {
+                NotificationPermissionCard()
+                ToggleRow(stringResource(R.string.setting_notify_txn), stringResource(R.string.setting_notify_txn_help), state.notifyTransactions, vm::setNotifyTransactions)
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(stringResource(R.string.setting_notify_budget), stringResource(R.string.setting_notify_budget_help), state.notifyBudget, vm::setNotifyBudget)
+            }
+        }
+
+        item {
             SectionCard(title = stringResource(R.string.settings_appearance)) {
                 val options = listOf(ThemeMode.DARK to R.string.theme_dark, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.SYSTEM to R.string.theme_system)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -291,5 +319,20 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
             },
             dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, help: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

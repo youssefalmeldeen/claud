@@ -59,6 +59,7 @@ class ReviewViewModel @Inject constructor(private val repo: ReviewRepository) : 
     fun confirm(item: PendingItem, type: TransactionType = item.transaction.type) = viewModelScope.launch { repo.confirm(item, type) }
     fun notSpending(item: PendingItem) = viewModelScope.launch { repo.markNotSpending(item) }
     fun discard(item: PendingItem) = viewModelScope.launch { repo.discard(item) }
+    fun confirmAll() = viewModelScope.launch { repo.confirmAll() }
 }
 
 @Composable
@@ -85,7 +86,10 @@ fun ReviewScreen(onBack: () -> Unit, vm: ReviewViewModel = hiltViewModel()) {
     Column(Modifier.fillMaxSize().testTag("screen_review")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back)) }
-            Text(stringResource(R.string.review_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.review_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (!items.isNullOrEmpty()) {
+                TextButton(onClick = { vm.confirmAll() }) { Text(stringResource(R.string.review_confirm_all)) }
+            }
         }
         val list = items
         if (list != null && list.isEmpty()) {

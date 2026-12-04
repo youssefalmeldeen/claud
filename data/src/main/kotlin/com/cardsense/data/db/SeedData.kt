@@ -16,7 +16,11 @@ object SeedData {
         Bank("qnb", "QNB", "بنك QNB", emptyList(), true),
         Bank("banque_du_caire", "Banque du Caire", "بنك القاهرة", emptyList(), true),
         Bank("alexbank", "AlexBank", "بنك الإسكندرية", emptyList(), true),
+        /** Cards/accounts found in SMS from a bank the app has no template for yet. */
+        Bank(OTHER_BANK_ID, "Other bank", "بنك آخر", emptyList(), true),
     )
+
+    const val OTHER_BANK_ID = "other"
 
     /** Category ids double as icon keys in the UI. */
     val categories = listOf(
@@ -32,6 +36,7 @@ object SeedData {
         Category("travel", "Travel", "سفر", 0xFF22D3EEL, true),
         Category("atm", "ATM Withdrawals", "سحب نقدي", 0xFF9BA7BBL, true),
         Category("transfers", "Transfers", "تحويلات", 0xFF8FA8FFL, true),
+        Category("instapay", "InstaPay", "إنستاباي", 0xFF7C5CFFL, true),
         Category("other", "Other", "أخرى", 0xFF5C6B84L, true),
     )
 }

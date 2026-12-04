@@ -11,6 +11,8 @@
     <!-- Only for the optional one-time "Import past bank messages"; asked separately. -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- SEND_SMS is never requested. -->
+    <!-- Local "transaction recorded" and budget alerts (Android 13+ asks the user). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application

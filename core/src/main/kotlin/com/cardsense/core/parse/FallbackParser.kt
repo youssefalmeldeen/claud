@@ -62,7 +62,7 @@ internal object FallbackParser {
             lower.hasAny(fee) -> TransactionType.FEE
             lower.hasAny(incoming) && !lower.hasAny(purchase) ->
                 return ParseOutcome.Ignored(ParseOutcome.Reason.INCOMING_CREDIT)
-            lower.hasAny(transfer) -> TransactionType.TRANSFER_OUT
+            lower.hasAny(transfer) || InstaPay.mentionedIn(text) -> TransactionType.TRANSFER_OUT
             lower.hasAny(purchase) -> if (lower.hasAny(online)) TransactionType.ONLINE_PURCHASE else TransactionType.PURCHASE
             // "Transaction of EGP 900 was declined": a declined purchase attempt (counts as 0).
             status == TransactionStatus.DECLINED -> TransactionType.PURCHASE
@@ -95,6 +95,7 @@ internal object FallbackParser {
                 reference = null,
                 templateId = null,
                 confidence = confidence.coerceAtMost(0.7f),
+                instaPay = InstaPay.mentionedIn(text),
             )
         )
     }

@@ -29,6 +29,8 @@ data class SmsTemplate(
     val status: TransactionStatus = TransactionStatus.SUCCESS,
     val sourceOwned: Boolean = false,
     val priority: Int = 0,
+    /** Messages of this format are InstaPay (IPN instant) transfers. */
+    val instaPay: Boolean = false,
 ) {
     internal val regex: Regex by lazy {
         Regex(SmsNormalizer.unifyLetters(pattern), setOf(RegexOption.IGNORE_CASE))
@@ -67,6 +69,7 @@ object BuiltinTemplates {
             dateFormat = "yyyy-M-d",
             timeFormat = "H:mm",
             sourceOwned = true,
+            instaPay = true,
         ),
         // تم تحويل مبلغ 2500EGP من حساب رقم xxx1111 الى حساب رقم xxx2222 فى 15-NOV-2026
         // Direction (own / out / in) is decided later from which accounts the user owns.

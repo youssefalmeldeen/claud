@@ -15,13 +15,16 @@ import com.cardsense.data.db.BudgetDao
 import com.cardsense.data.db.CardDao
 import com.cardsense.data.db.CardSenseDatabase
 import com.cardsense.data.db.MIGRATION_1_2
+import com.cardsense.data.db.MIGRATION_2_3
 import com.cardsense.data.db.CategoryDao
 import com.cardsense.data.db.MerchantRuleDao
 import com.cardsense.data.db.ParseTemplateDao
 import com.cardsense.data.db.RawSmsDao
 import com.cardsense.data.db.TransactionDao
 import com.cardsense.data.db.SeedCallback
+import com.cardsense.data.repo.SettingsRepository
 import com.cardsense.data.security.DatabaseKeyManager
+import com.cardsense.data.sms.ReviewPolicy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -42,9 +45,12 @@ object DataModule {
         return Room.databaseBuilder(context, CardSenseDatabase::class.java, CardSenseDatabase.NAME)
             .openHelperFactory(SupportOpenHelperFactory(keys.passphrase()))
             .addCallback(SeedCallback)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
+
+    @Provides
+    fun reviewPolicy(settings: SettingsRepository): ReviewPolicy = settings
 
     @Provides
     @Singleton

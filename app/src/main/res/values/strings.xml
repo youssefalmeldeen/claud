@@ -26,7 +26,7 @@
     <string name="chart_description">Bar chart of daily spending; highest day %1$s</string>
 
     <string name="empty_title">No transactions yet</string>
-    <string name="empty_body">Bank SMS detection arrives in the next build. Load demo data to explore the app.</string>
+    <string name="empty_body">Bank SMS are detected automatically once SMS access is on. You can also load demo data to explore the app.</string>
     <string name="load_demo">Load demo data</string>
     <string name="clear_demo">Remove demo data</string>
     <string name="demo_banner">Showing demo data. Remove it from Settings.</string>
@@ -126,4 +126,45 @@
     <string name="type_transfer_in">Transfer received</string>
     <string name="type_transfer_own">Own-account transfer</string>
     <string name="account_badge">Account</string>
+
+    <!-- v0.3: auto-record, notifications, card dashboard, InstaPay -->
+    <string name="instapay" translatable="false">InstaPay</string>
+    <string name="home_your_cards">Your cards</string>
+    <string name="home_manage_cards">Manage</string>
+    <string name="home_no_cards">Cards and accounts appear here automatically after the first bank SMS, or add one from the Cards tab.</string>
+    <string name="home_card_caption">%1$d%% of this month · %2$d transactions</string>
+    <string name="stat_instapay">InstaPay (%1$d)</string>
+    <string name="cards_share">%1$d%% of this month\'s spending</string>
+    <string name="review_confirm_all">Confirm all</string>
+
+    <string name="settings_tracking">Tracking</string>
+    <string name="setting_auto_record">Record transactions automatically</string>
+    <string name="setting_auto_record_help">Bank messages that mention a card, an account or InstaPay are recorded straight away. Turn off to review unclear messages first.</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="setting_notify_txn">New transaction</string>
+    <string name="setting_notify_txn_help">A notification each time a bank SMS is recorded</string>
+    <string name="setting_notify_budget">Budget alerts</string>
+    <string name="setting_notify_budget_help">When you reach 80% and when you exceed your monthly budget</string>
+
+    <string name="notif_perm_title">Get spending alerts</string>
+    <string name="notif_perm_body">Allow notifications to see each recorded transaction and know when you pass your budget. Details are hidden on the lock screen.</string>
+    <string name="notif_perm_enable">Allow notifications</string>
+    <string name="notif_perm_denied">Notifications are off. Enable them in App info → Notifications.</string>
+
+    <string name="channel_transactions">Transactions</string>
+    <string name="channel_transactions_desc">Each transaction recorded from a bank SMS</string>
+    <string name="channel_budget">Budget alerts</string>
+    <string name="channel_budget_desc">Warnings when you approach or exceed your budget</string>
+    <string name="notif_spent_title">Spent %1$s</string>
+    <string name="notif_instapay_title">InstaPay: sent %1$s</string>
+    <string name="notif_transfer_title">Transfer sent: %1$s</string>
+    <string name="notif_declined_title">Declined: %1$s</string>
+    <string name="notif_review_title">Check this transaction: %1$s</string>
+    <string name="notif_review_hint">Open CardSense to confirm it.</string>
+    <string name="notif_to">To %1$s</string>
+    <string name="notif_month_total">This month: %1$s</string>
+    <string name="notif_budget_warn_title">You\'ve used %1$d%% of your budget</string>
+    <string name="notif_budget_warn_body">%1$s left of your %2$s monthly budget.</string>
+    <string name="notif_budget_over_title">Monthly budget exceeded</string>
+    <string name="notif_budget_over_body">You\'ve spent %1$s of %2$s, over by %3$s.</string>
 </resources>

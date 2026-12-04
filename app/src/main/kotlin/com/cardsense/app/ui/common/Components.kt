@@ -203,6 +203,7 @@ fun TransactionRow(item: TransactionItem, money: MoneyFormatter, dates: DateForm
         item.status == TransactionStatus.REVERSED -> stringResource(R.string.status_reversed)
         item.status == TransactionStatus.PENDING_REVIEW -> stringResource(R.string.status_review)
         item.excluded -> stringResource(R.string.status_excluded)
+        item.categoryId == "instapay" -> stringResource(R.string.instapay)
         item.type == TransactionType.REFUND -> stringResource(R.string.type_refund)
         item.type == TransactionType.ATM_WITHDRAWAL -> stringResource(R.string.type_atm)
         item.type == TransactionType.FEE -> stringResource(R.string.type_fee)
@@ -215,15 +216,20 @@ fun TransactionRow(item: TransactionItem, money: MoneyFormatter, dates: DateForm
     val tagColor = when (item.status) {
         TransactionStatus.DECLINED -> status.critical
         TransactionStatus.REVERSED, TransactionStatus.PENDING_REVIEW -> status.warning
-        else -> if (item.type == TransactionType.REFUND || item.type == TransactionType.TRANSFER_IN) status.good else MaterialTheme.colorScheme.onSurfaceVariant
+        else -> when {
+            item.type == TransactionType.REFUND || item.type == TransactionType.TRANSFER_IN -> status.good
+            item.categoryId == "instapay" -> com.cardsense.app.ui.theme.Palette.Violet
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
     }
 
     Row(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val iconTint = if (item.categoryId == "instapay") com.cardsense.app.ui.theme.Palette.Violet else MaterialTheme.colorScheme.secondary
         Box(
-            Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).background(iconTint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(categoryIcon(item.categoryId), contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(22.dp))
+            Icon(categoryIcon(item.categoryId), contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

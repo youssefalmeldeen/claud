@@ -1,0 +1,171 @@
+package com.cardsense.app.notify
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.cardsense.app.MainActivity
+import com.cardsense.app.R
+import com.cardsense.app.ui.common.formatMoney
+import com.cardsense.core.calc.SpendingRules
+import com.cardsense.core.model.BudgetPeriod
+import com.cardsense.core.model.BudgetScope
+import com.cardsense.core.model.TransactionStatus
+import com.cardsense.core.model.TransactionType
+import com.cardsense.core.parse.InstaPay
+import com.cardsense.core.time.PeriodCalculator
+import com.cardsense.data.db.AlertStateEntity
+import com.cardsense.data.db.CardSenseDatabase
+import com.cardsense.data.db.toDomain
+import com.cardsense.data.repo.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
+import java.time.Clock
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Local notifications only (the app has no internet permission):
+ *  - "Transaction recorded" for every live bank SMS that becomes a transaction
+ *  - "Budget" when the monthly budget passes 80% and 100%, once each per month
+ *    (the alert_state table guarantees no repeats).
+ */
+@Singleton
+class Notifier @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val db: CardSenseDatabase,
+    private val settings: SettingsRepository,
+    private val periods: PeriodCalculator,
+    private val clock: Clock,
+) {
+
+    /** Called after a live SMS was recorded as [txnId]. */
+    suspend fun onRecorded(txnId: Long, needsReview: Boolean) {
+        if (!settings.notifyTransactions.first()) return
+        val entity = db.transactionDao().get(txnId) ?: return
+        val txn = entity.toDomain()
+        if (txn.status == TransactionStatus.DECLINED) {
+            post(CH_TXN, (NOTIF_TXN_BASE + txnId).toInt(), context.getString(R.string.notif_declined_title, money(txn.amount.minor, txn.amount.currency)), txn.merchantDisplay)
+            return
+        }
+        val card = txn.cardId?.let { db.cardDao().get(it) }
+        val cardLabel = card?.let { "${it.nickname}" }
+        val instaPay = txn.categoryId == InstaPay.CATEGORY_ID
+
+        val title = when {
+            needsReview -> context.getString(R.string.notif_review_title, money(txn.amount.minor, txn.amount.currency))
+            instaPay -> context.getString(R.string.notif_instapay_title, money(txn.amount.minor, txn.amount.currency))
+            txn.type == TransactionType.TRANSFER_OUT -> context.getString(R.string.notif_transfer_title, money(txn.amount.minor, txn.amount.currency))
+            else -> context.getString(R.string.notif_spent_title, money(txn.amount.minor, txn.amount.currency))
+        }
+        val who = if (txn.type == TransactionType.TRANSFER_OUT) context.getString(R.string.notif_to, txn.merchantDisplay) else txn.merchantDisplay
+        val month = periods.month(clock.instant())
+        val spent = monthSpent(month.start.toEpochMilli(), month.endExclusive.toEpochMilli())
+        val body = buildString {
+            append(who)
+            if (cardLabel != null) append(" · ").append(cardLabel)
+            append('\n')
+            append(context.getString(R.string.notif_month_total, money(spent)))
+            if (needsReview) append('\n').append(context.getString(R.string.notif_review_hint))
+        }
+        post(CH_TXN, (NOTIF_TXN_BASE + txnId).toInt(), title, body)
+    }
+
+    /** Fires the 80% / 100% monthly-budget alerts that have not fired yet this month. */
+    suspend fun checkBudget() {
+        if (!settings.notifyBudget.first()) return
+        val budget = db.budgetDao().find(BudgetScope.OVERALL.name, "", BudgetPeriod.MONTHLY.name) ?: return
+        if (budget.limitMinor <= 0) return
+        val month = periods.month(clock.instant())
+        val start = month.start.toEpochMilli()
+        val spent = monthSpent(start, month.endExclusive.toEpochMilli())
+        val pct = (spent * 100 / budget.limitMinor).toInt()
+
+        var fired: Int? = null
+        for (threshold in THRESHOLDS) {
+            if (pct < threshold) break
+            val inserted = db.alertStateDao().insert(AlertStateEntity(budget.id, start, threshold, clock.millis()))
+            if (inserted != -1L) fired = threshold
+        }
+        val threshold = fired ?: return
+        val (title, body) = if (threshold >= 100) {
+            context.getString(R.string.notif_budget_over_title) to
+                context.getString(R.string.notif_budget_over_body, money(spent), money(budget.limitMinor), money(spent - budget.limitMinor))
+        } else {
+            context.getString(R.string.notif_budget_warn_title, pct) to
+                context.getString(R.string.notif_budget_warn_body, money(budget.limitMinor - spent), money(budget.limitMinor))
+        }
+        post(CH_BUDGET, NOTIF_BUDGET_ID, title, body)
+    }
+
+    private suspend fun monthSpent(start: Long, end: Long): Long =
+        SpendingRules.netMinor(db.transactionDao().between(start, end).map { it.toDomain() })
+
+    private fun money(minor: Long, currency: String = "EGP"): String = formatMoney(minor, currency, locale())
+
+    private fun locale(): Locale = context.resources.configuration.locales[0]
+
+    private fun canPost(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    private fun post(channel: String, id: Int, title: String, body: String) {
+        if (!canPost()) return
+        val open = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_cardsense)
+            .setColor(0xFF2F7BFF.toInt())
+            .setContentTitle(title)
+            .setContentText(body.substringBefore('\n'))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            // Amounts are private: hide the details on the lock screen.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(if (channel == CH_BUDGET) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
+            .setPriority(if (channel == CH_BUDGET) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the post: nothing to do.
+        }
+    }
+
+    companion object {
+        /** Safe to call repeatedly; runs in Application.onCreate without touching the database. */
+        fun createChannels(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(
+                NotificationChannel(CH_TXN, context.getString(R.string.channel_transactions), NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { description = context.getString(R.string.channel_transactions_desc) }
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CH_BUDGET, context.getString(R.string.channel_budget), NotificationManager.IMPORTANCE_HIGH)
+                    .apply { description = context.getString(R.string.channel_budget_desc) }
+            )
+        }
+
+        private const val CH_TXN = "transactions"
+        private const val CH_BUDGET = "budget"
+        private const val NOTIF_TXN_BASE = 1_000L
+        private const val NOTIF_BUDGET_ID = 1
+        private val THRESHOLDS = listOf(80, 100)
+    }
+}

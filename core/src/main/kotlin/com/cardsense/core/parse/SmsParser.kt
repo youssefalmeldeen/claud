@@ -29,6 +29,8 @@ data class ParsedSms(
     val templateId: String?,
     /** 0..1. Template matches are 0.95; the fallback parser never reaches the review threshold. */
     val confidence: Float,
+    /** Sent through InstaPay / IPN instant transfer. */
+    val instaPay: Boolean = false,
 )
 
 sealed interface ParseOutcome {
@@ -77,6 +79,7 @@ class SmsParser(templates: List<SmsTemplate>) {
             reference = g("ref"),
             templateId = t.id,
             confidence = TEMPLATE_CONFIDENCE,
+            instaPay = t.instaPay || InstaPay.mentionedIn(text),
         )
     }
 

@@ -53,6 +53,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.cardsense.app.R
+import com.cardsense.app.ui.common.CardVisual
 import com.cardsense.app.ui.common.EmptyState
 import com.cardsense.app.ui.common.SectionCard
 import com.cardsense.app.ui.common.isArabic
@@ -162,33 +163,26 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
                 item { EmptyState(stringResource(R.string.tab_cards), stringResource(R.string.cards_empty), null, {}) }
             }
             items(state.cards, key = { it.card.id }) { item ->
-                SectionCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(width = 44.dp, height = 30.dp).clip(MaterialTheme.shapes.small).background(Color(item.card.colorArgb)))
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.card.nickname, style = MaterialTheme.typography.titleMedium)
-                                if (item.card.isDemo) {
-                                    Spacer(Modifier.width(8.dp))
-                                    AssistChip(onClick = {}, label = { Text(stringResource(R.string.demo_badge)) })
-                                }
-                            }
-                            Text(
-                                listOfNotNull(
-                                    item.bank?.let { localized(it.nameEn, it.nameAr, arabic) },
-                                    if (item.card.kind == AccountKind.ACCOUNT) stringResource(R.string.account_badge) else null,
-                                    "•••• ${item.card.last4.value}",
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.cards_month, money(item.monthMinor)), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        IconButton(onClick = { toDelete = item.card }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.delete))
-                        }
+                val total = state.cards.sumOf { maxOf(it.monthMinor, 0L) }
+                val share = if (total > 0) maxOf(item.monthMinor, 0L).toFloat() / total else 0f
+                Box {
+                    CardVisual(
+                        nickname = item.card.nickname,
+                        subtitle = listOfNotNull(
+                            item.bank?.let { localized(it.nameEn, it.nameAr, arabic) },
+                            if (item.card.kind == AccountKind.ACCOUNT) stringResource(R.string.account_badge) else null,
+                            if (item.card.isDemo) stringResource(R.string.demo_badge) else null,
+                        ).joinToString(" · "),
+                        last4 = item.card.last4.value,
+                        colorArgb = item.card.colorArgb,
+                        isAccount = item.card.kind == AccountKind.ACCOUNT,
+                        amount = money(item.monthMinor),
+                        caption = stringResource(R.string.cards_share, (share * 100).toInt()),
+                        share = share,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    IconButton(onClick = { toDelete = item.card }, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.delete), tint = Color.White.copy(alpha = 0.85f))
                     }
                 }
             }

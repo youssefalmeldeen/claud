@@ -15,6 +15,7 @@ import com.cardsense.core.time.PeriodCalculator
 import com.cardsense.data.db.CardSenseDatabase
 import com.cardsense.data.db.SeedCallback
 import com.cardsense.data.sms.IngestResult
+import com.cardsense.data.sms.ReviewPolicy
 import com.cardsense.data.sms.SmsIngestor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -50,7 +51,8 @@ class SmsIngestorTest {
             .openHelperFactory(SupportOpenHelperFactory("k".toByteArray()))
             .addCallback(SeedCallback)
             .build()
-        ingestor = SmsIngestor(db, SmsParser(BuiltinTemplates.all), PeriodCalculator())
+        // Auto-record off: these tests check the strict review rules.
+        ingestor = SmsIngestor(db, SmsParser(BuiltinTemplates.all), PeriodCalculator(), ReviewPolicy { false })
     }
 
     @After fun tearDown() = db.close()

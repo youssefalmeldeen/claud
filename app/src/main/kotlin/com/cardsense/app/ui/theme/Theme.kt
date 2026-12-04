@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.sp
 
 object Palette {
     val Navy = Color(0xFF0B1426)
+    val Navy2 = Color(0xFF101B3A)
+    val Violet = Color(0xFF7C5CFF)
+    val Mint = Color(0xFF5BF5C3)
     val Charcoal = Color(0xFF141B2B)
     val Charcoal2 = Color(0xFF1B2436)
     val Line = Color(0xFF2A3550)
@@ -42,7 +45,7 @@ private val DarkScheme = darkColorScheme(
     onPrimary = Color.White,
     secondary = Palette.Cyan,
     onSecondary = Palette.Navy,
-    tertiary = Palette.Cyan,
+    tertiary = Palette.Violet,
     background = Palette.Navy,
     onBackground = Palette.TextHigh,
     surface = Palette.Navy,
@@ -79,14 +82,15 @@ private val LightScheme = lightColorScheme(
 )
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp),
 )
 
 private val Base = Typography()
 private val AppTypography = Base.copy(
-    displaySmall = Base.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+    displaySmall = Base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
+    headlineMedium = Base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
     headlineSmall = Base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
     titleMedium = Base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
     labelLarge = Base.labelLarge.copy(fontWeight = FontWeight.SemiBold),

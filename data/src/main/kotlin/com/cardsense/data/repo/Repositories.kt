@@ -3,6 +3,7 @@ package com.cardsense.data.repo
 import android.database.sqlite.SQLiteConstraintException
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.cardsense.core.model.AccountKind
@@ -24,7 +25,9 @@ import com.cardsense.data.db.CardEntity
 import com.cardsense.data.db.CategoryDao
 import com.cardsense.data.db.TransactionDao
 import com.cardsense.data.db.toDomain
+import com.cardsense.data.sms.ReviewPolicy
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -97,18 +100,40 @@ class BudgetRepository @Inject constructor(private val dao: BudgetDao) {
     }
 }
 
-/** Non-sensitive UI preferences only. Thresholds and alert settings arrive in Phase 4. */
+/** Non-sensitive preferences only (no amounts, no SMS text). */
 @Singleton
-class SettingsRepository @Inject constructor(private val store: DataStore<Preferences>) {
+class SettingsRepository @Inject constructor(private val store: DataStore<Preferences>) : ReviewPolicy {
     val themeMode: Flow<ThemeMode> = store.data.map { prefs ->
         prefs[THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK
     }
+
+    /** Record every detected transaction straight away (default), or send unclear ones to Review. */
+    val autoRecord: Flow<Boolean> = store.data.map { it[AUTO_RECORD] ?: true }
+    val notifyTransactions: Flow<Boolean> = store.data.map { it[NOTIFY_TXN] ?: true }
+    val notifyBudget: Flow<Boolean> = store.data.map { it[NOTIFY_BUDGET] ?: true }
+
+    override suspend fun autoRecord(): Boolean = autoRecord.first()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         store.edit { it[THEME] = mode.name }
     }
 
+    suspend fun setAutoRecord(on: Boolean) {
+        store.edit { it[AUTO_RECORD] = on }
+    }
+
+    suspend fun setNotifyTransactions(on: Boolean) {
+        store.edit { it[NOTIFY_TXN] = on }
+    }
+
+    suspend fun setNotifyBudget(on: Boolean) {
+        store.edit { it[NOTIFY_BUDGET] = on }
+    }
+
     private companion object {
         val THEME = stringPreferencesKey("theme_mode")
+        val AUTO_RECORD = booleanPreferencesKey("auto_record")
+        val NOTIFY_TXN = booleanPreferencesKey("notify_transactions")
+        val NOTIFY_BUDGET = booleanPreferencesKey("notify_budget")
     }
 }

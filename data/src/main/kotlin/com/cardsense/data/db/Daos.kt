@@ -57,6 +57,12 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE occurredAt >= :startMillis AND occurredAt < :endMillis ORDER BY occurredAt DESC")
     fun observeBetween(startMillis: Long, endMillis: Long): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions WHERE occurredAt >= :startMillis AND occurredAt < :endMillis")
+    suspend fun between(startMillis: Long, endMillis: Long): List<TransactionEntity>
+
+    @Query("SELECT id FROM transactions WHERE status = 'PENDING_REVIEW'")
+    suspend fun pendingIds(): List<Long>
+
     @Query("SELECT * FROM transactions ORDER BY occurredAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionEntity>>
 

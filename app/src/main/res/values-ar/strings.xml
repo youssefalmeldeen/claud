@@ -26,7 +26,7 @@
     <string name="chart_description">رسم بياني للإنفاق اليومي، أعلى يوم %1$s</string>
 
     <string name="empty_title">لا توجد معاملات بعد</string>
-    <string name="empty_body">رصد رسائل البنك سيُضاف في الإصدار القادم. حمّل بيانات تجريبية لاستكشاف التطبيق.</string>
+    <string name="empty_body">تُرصد رسائل البنك تلقائيًا بعد تفعيل الوصول للرسائل. يمكنك أيضًا تحميل بيانات تجريبية لاستكشاف التطبيق.</string>
     <string name="load_demo">تحميل بيانات تجريبية</string>
     <string name="clear_demo">حذف البيانات التجريبية</string>
     <string name="demo_banner">يتم عرض بيانات تجريبية. يمكنك حذفها من الإعدادات.</string>
@@ -124,4 +124,44 @@
     <string name="type_transfer_in">تحويل مُستلم</string>
     <string name="type_transfer_own">تحويل بين حساباتي</string>
     <string name="account_badge">حساب</string>
+
+    <!-- v0.3 -->
+    <string name="home_your_cards">بطاقاتك</string>
+    <string name="home_manage_cards">إدارة</string>
+    <string name="home_no_cards">تظهر البطاقات والحسابات هنا تلقائيًا بعد أول رسالة من البنك، أو أضفها من تبويب البطاقات.</string>
+    <string name="home_card_caption">%1$d%% من مصروف الشهر · %2$d معاملة</string>
+    <string name="stat_instapay">إنستاباي (%1$d)</string>
+    <string name="cards_share">%1$d%% من مصروف هذا الشهر</string>
+    <string name="review_confirm_all">تأكيد الكل</string>
+
+    <string name="settings_tracking">التتبع</string>
+    <string name="setting_auto_record">تسجيل المعاملات تلقائيًا</string>
+    <string name="setting_auto_record_help">رسائل البنك التي تذكر بطاقة أو حسابًا أو إنستاباي تُسجَّل فورًا. أوقفها لمراجعة الرسائل غير الواضحة أولًا.</string>
+    <string name="settings_notifications">الإشعارات</string>
+    <string name="setting_notify_txn">معاملة جديدة</string>
+    <string name="setting_notify_txn_help">إشعار عند تسجيل كل رسالة من البنك</string>
+    <string name="setting_notify_budget">تنبيهات الميزانية</string>
+    <string name="setting_notify_budget_help">عند الوصول إلى ٨٠٪ وعند تجاوز الميزانية الشهرية</string>
+
+    <string name="notif_perm_title">تنبيهات المصروفات</string>
+    <string name="notif_perm_body">اسمح بالإشعارات لترى كل معاملة مسجلة وتعرف عند تجاوز ميزانيتك. التفاصيل مخفية على شاشة القفل.</string>
+    <string name="notif_perm_enable">السماح بالإشعارات</string>
+    <string name="notif_perm_denied">الإشعارات متوقفة. فعّلها من معلومات التطبيق ← الإشعارات.</string>
+
+    <string name="channel_transactions">المعاملات</string>
+    <string name="channel_transactions_desc">كل معاملة مسجلة من رسائل البنك</string>
+    <string name="channel_budget">تنبيهات الميزانية</string>
+    <string name="channel_budget_desc">تحذير عند الاقتراب من الميزانية أو تجاوزها</string>
+    <string name="notif_spent_title">تم صرف %1$s</string>
+    <string name="notif_instapay_title">إنستاباي: تم تحويل %1$s</string>
+    <string name="notif_transfer_title">تحويل صادر: %1$s</string>
+    <string name="notif_declined_title">مرفوضة: %1$s</string>
+    <string name="notif_review_title">راجع هذه المعاملة: %1$s</string>
+    <string name="notif_review_hint">افتح CardSense لتأكيدها.</string>
+    <string name="notif_to">إلى %1$s</string>
+    <string name="notif_month_total">هذا الشهر: %1$s</string>
+    <string name="notif_budget_warn_title">استخدمت %1$d%% من ميزانيتك</string>
+    <string name="notif_budget_warn_body">متبقٍ %1$s من ميزانيتك الشهرية %2$s.</string>
+    <string name="notif_budget_over_title">تم تجاوز الميزانية الشهرية</string>
+    <string name="notif_budget_over_body">صرفت %1$s من %2$s، بزيادة %3$s.</string>
 </resources>

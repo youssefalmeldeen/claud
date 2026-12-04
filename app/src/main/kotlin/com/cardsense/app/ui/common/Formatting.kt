@@ -14,6 +14,8 @@ import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.SendToMobile
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.runtime.Composable
@@ -90,6 +92,8 @@ fun categoryIcon(categoryId: String?): ImageVector = when (categoryId) {
     "online_shopping" -> Icons.Rounded.Public
     "travel" -> Icons.Rounded.Flight
     "atm" -> Icons.Rounded.LocalAtm
+    "transfers" -> Icons.Rounded.SwapHoriz
+    "instapay" -> Icons.Rounded.SendToMobile
     else -> Icons.Rounded.Category
 }
 

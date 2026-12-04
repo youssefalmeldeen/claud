@@ -25,6 +25,15 @@ class ReviewRepository @Inject constructor(private val db: CardSenseDatabase) {
     /** Confirms the transaction as a successful one of [type]; the stored SMS text is then deleted. */
     suspend fun confirm(item: PendingItem, type: TransactionType) = resolve(item, type, excluded = false)
 
+    /** Confirms everything waiting in Review as parsed. */
+    suspend fun confirmAll() = db.withTransaction {
+        db.transactionDao().pendingIds().forEach { id ->
+            val txn = db.transactionDao().get(id) ?: return@forEach
+            db.transactionDao().resolveReview(id, TransactionStatus.SUCCESS.name, txn.type.name, false)
+            txn.rawSmsId?.let { db.rawSmsDao().clearBody(it, RawSmsStatus.PARSED.name) }
+        }
+    }
+
     /** Keeps the record but excludes it from all budget totals. */
     suspend fun markNotSpending(item: PendingItem) = resolve(item, item.transaction.type, excluded = true)
 

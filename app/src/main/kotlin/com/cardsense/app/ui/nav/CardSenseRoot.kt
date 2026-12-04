@@ -72,6 +72,7 @@ fun CardSenseRoot() {
                 HomeScreen(
                     onSeeAll = { nav.navigateTopLevel(TopLevel.TRANSACTIONS.route) },
                     onOpenReview = { nav.navigate(REVIEW_ROUTE) },
+                    onOpenCards = { nav.navigateTopLevel(TopLevel.CARDS.route) },
                 )
             }
             composable(TopLevel.TRANSACTIONS.route) { TransactionsScreen(onOpenReview = { nav.navigate(REVIEW_ROUTE) }) }

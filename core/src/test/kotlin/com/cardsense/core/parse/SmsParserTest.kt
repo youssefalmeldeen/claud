@@ -147,4 +147,34 @@ class SmsParserTest {
             SmsNormalizer.hash("تم تحويل مبلغ ٢٥٠٠EGP من حساب رقم xxx١١١١ الى حساب رقم xxx٢٢٢٢ فى 15-NOV-2026"),
         )
     }
+
+    // ---- InstaPay ----
+
+    @Test fun `BM InstaPay send - multi-word masked name, flagged InstaPay`() {
+        // Real format from the user (Dec 2026), digits and name redacted.
+        val p = parsed("تم تنفيذ تحويل لحظي من حسابكم رقم xxx3456 بمبلغ 2365 جم إلى AHMED A**** B********** C**** رقم مرجعي 199999999999 يوم 2026-12-01 الساعه 21:03 للمزيد اتصل ب 19888")
+        assertEquals("bm.instant_transfer.out.ar", p.templateId)
+        assertEquals(236_500L, p.amount.minor)
+        assertEquals("3456", p.last4?.value)
+        assertEquals("AHMED A**** B********** C****", p.merchant)
+        assertEquals(LocalTime.of(21, 3), p.time)
+        assertEquals(TransactionType.TRANSFER_OUT, p.type)
+        assertTrue(p.instaPay)
+        assertTrue(p.confidence >= SmsParser.REVIEW_THRESHOLD)
+    }
+
+    @Test fun `card purchase is not InstaPay`() {
+        assertTrue(!parsed(bmCardDebit).instaPay)
+    }
+
+    @Test fun `unknown bank InstaPay message is a transfer out flagged InstaPay`() {
+        val p = parsed("You sent EGP 450.00 via InstaPay from account **7788 to mohamed@instapay")
+        assertEquals(TransactionType.TRANSFER_OUT, p.type)
+        assertEquals(45_000L, p.amount.minor)
+        assertTrue(p.instaPay)
+    }
+
+    @Test fun `received InstaPay money is not spending`() {
+        assertEquals(ParseOutcome.Reason.INCOMING_CREDIT, ignored("You have received EGP 300 via InstaPay to account **7788"))
+    }
 }

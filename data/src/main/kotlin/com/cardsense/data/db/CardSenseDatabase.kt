@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CategoryEntity::class, TransactionEntity::class, MerchantRuleEntity::class,
         BudgetEntity::class, AlertStateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -47,6 +47,26 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/** v2 -> v3: InstaPay category, "Other bank" for cards found in unknown-bank SMS. Data only. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "INSERT OR IGNORE INTO categories (id, nameEn, nameAr, colorArgb, builtin) " +
+                "VALUES ('instapay', 'InstaPay', 'إنستاباي', ${0xFF7C5CFFL}, 1)"
+        )
+        db.execSQL(
+            "INSERT OR IGNORE INTO banks (id, nameEn, nameAr, senderIds, enabled) " +
+                "VALUES ('other', 'Other bank', 'بنك آخر', '', 1)"
+        )
+        // Before v3 only the instant-transfer (InstaPay) format carried a bank reference
+        // number, so these rows are exactly the InstaPay sends recorded so far.
+        db.execSQL(
+            "UPDATE transactions SET categoryId = 'instapay' " +
+                "WHERE dedupeKey LIKE 'ref:%' AND type = 'TRANSFER_OUT' AND categoryId = 'transfers'"
+        )
+    }
+}
+
 class Converters {
     // Sender IDs never contain newlines, so a newline-joined string is unambiguous.
     @TypeConverter
@@ -56,7 +76,7 @@ class Converters {
     fun toList(value: String): List<String> = if (value.isEmpty()) emptyList() else value.split("\n")
 }
 
-/** Seeds the six named banks and the twelve default categories when the DB is first created. */
+/** Seeds the banks and default categories when the DB is first created. */
 object SeedCallback : RoomDatabase.Callback() {
     override fun onCreate(db: SupportSQLiteDatabase) {
         SeedData.banks.forEach { b ->
