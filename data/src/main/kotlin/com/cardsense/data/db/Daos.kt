@@ -48,6 +48,12 @@ interface CardDao {
     @Query("SELECT COUNT(*) FROM cards")
     suspend fun count(): Int
 
+    @Query("SELECT * FROM cards WHERE isDemo = 0 ORDER BY id")
+    suspend fun allReal(): List<CardEntity>
+
+    @Query("DELETE FROM cards WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("DELETE FROM cards WHERE isDemo = 1")
     suspend fun deleteDemo(): Int
 }
@@ -75,6 +81,12 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET status = :status WHERE id = :id")
     suspend fun setStatus(id: Long, status: String)
+
+    @Query("UPDATE transactions SET cardId = :to WHERE cardId = :from")
+    suspend fun moveCard(from: Long, to: Long)
+
+    @Query("UPDATE transactions SET excluded = :excluded WHERE id = :id")
+    suspend fun setExcluded(id: Long, excluded: Boolean)
 
     @Query("UPDATE transactions SET linkedTxnId = :linkedId WHERE id = :id")
     suspend fun setLinked(id: Long, linkedId: Long?)
@@ -165,6 +177,15 @@ interface BudgetDao {
 
     @Update
     suspend fun update(budget: BudgetEntity)
+
+    @Query("SELECT * FROM budgets ORDER BY CASE scope WHEN 'OVERALL' THEN 0 WHEN 'CATEGORY' THEN 1 ELSE 2 END, id")
+    fun observeAll(): Flow<List<BudgetEntity>>
+
+    @Query("SELECT * FROM budgets")
+    suspend fun all(): List<BudgetEntity>
+
+    @Query("DELETE FROM budgets WHERE id = :id")
+    suspend fun delete(id: Long)
 }
 
 @Dao
@@ -206,6 +227,12 @@ interface StatementDao {
 
     @Update
     suspend fun update(s: CardStatementEntity)
+
+    @Query("SELECT * FROM card_statements WHERE cardId = :cardId")
+    suspend fun forCard(cardId: Long): List<CardStatementEntity>
+
+    @Query("DELETE FROM card_statements WHERE id = :id")
+    suspend fun delete(id: Long)
 
     @Query("SELECT * FROM card_statements WHERE id = :id")
     suspend fun get(id: Long): CardStatementEntity?
@@ -266,4 +293,38 @@ interface MerchantRuleDao {
 
     @Query("DELETE FROM merchant_rules WHERE createdFrom = 'user'")
     suspend fun clearUserRules()
+}
+
+/** Whole-table reads and writes for encrypted backup / restore. */
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM cards WHERE isDemo = 0") suspend fun cards(): List<CardEntity>
+    @Query("SELECT * FROM transactions WHERE source != 'DEMO'") suspend fun transactions(): List<TransactionEntity>
+    @Query("SELECT * FROM raw_sms") suspend fun rawSms(): List<RawSmsEntity>
+    @Query("SELECT * FROM merchant_rules") suspend fun merchantRules(): List<MerchantRuleEntity>
+    @Query("SELECT * FROM budgets") suspend fun budgets(): List<BudgetEntity>
+    @Query("SELECT * FROM alert_state") suspend fun alertStates(): List<AlertStateEntity>
+    @Query("SELECT * FROM parse_templates WHERE source = 'user'") suspend fun learnedTemplates(): List<ParseTemplateEntity>
+    @Query("SELECT * FROM card_statements") suspend fun statements(): List<CardStatementEntity>
+    @Query("SELECT * FROM income_sources") suspend fun incomeSources(): List<IncomeSourceEntity>
+
+    @Query("DELETE FROM transactions") suspend fun clearTransactions()
+    @Query("DELETE FROM alert_state") suspend fun clearAlertStates()
+    @Query("DELETE FROM budgets") suspend fun clearBudgets()
+    @Query("DELETE FROM card_statements") suspend fun clearStatements()
+    @Query("DELETE FROM merchant_rules") suspend fun clearMerchantRules()
+    @Query("DELETE FROM parse_templates WHERE source = 'user'") suspend fun clearLearnedTemplates()
+    @Query("DELETE FROM income_sources") suspend fun clearIncomeSources()
+    @Query("DELETE FROM raw_sms") suspend fun clearRawSms()
+    @Query("DELETE FROM cards") suspend fun clearCards()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCards(list: List<CardEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTransactions(list: List<TransactionEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertRawSms(list: List<RawSmsEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMerchantRules(list: List<MerchantRuleEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertBudgets(list: List<BudgetEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAlertStates(list: List<AlertStateEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTemplates(list: List<ParseTemplateEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertStatements(list: List<CardStatementEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertIncomeSources(list: List<IncomeSourceEntity>)
 }

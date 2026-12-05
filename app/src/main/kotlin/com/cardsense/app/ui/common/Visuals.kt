@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -59,15 +61,32 @@ fun cardGradient(argb: Long): Brush {
     return Brush.linearGradient(listOf(base, deep), start = Offset.Zero, end = Offset(900f, 600f))
 }
 
-/** The big gradient panel at the top of the dashboard. */
+/** How the month is going; drives the hero colours. */
+enum class BudgetMood { CALM, WATCH, DANGER }
+
+fun moodOf(progress: Float?): BudgetMood = when {
+    progress == null || progress < 0.75f -> BudgetMood.CALM
+    progress < 0.9f -> BudgetMood.WATCH
+    else -> BudgetMood.DANGER
+}
+
+/** The big gradient panel at the top of the dashboard; its colours follow the budget. */
 @Composable
-fun HeroPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun HeroPanel(modifier: Modifier = Modifier, mood: BudgetMood = BudgetMood.CALM, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(28.dp)
+    val target = when (mood) {
+        BudgetMood.CALM -> listOf(Palette.ElectricBlue, Palette.Violet)
+        BudgetMood.WATCH -> listOf(Color(0xFFE08A1E), Color(0xFFB4532A))
+        BudgetMood.DANGER -> listOf(Color(0xFFE5484D), Color(0xFF8E1F3A))
+    }
+    val c1 by androidx.compose.animation.animateColorAsState(target[0], tween(700), label = "hero1")
+    val c2 by androidx.compose.animation.animateColorAsState(target[1], tween(700), label = "hero2")
     Box(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.linearGradient(listOf(Palette.ElectricBlue, Palette.Violet, Palette.Navy2), start = Offset.Zero, end = Offset(1200f, 900f)))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .background(Brush.linearGradient(listOf(c1, c2, Palette.Navy2), start = Offset.Zero, end = Offset(1200f, 900f)))
             .border(1.dp, Color.White.copy(alpha = 0.10f), shape),
     ) {
         // Soft glow circles for depth.
@@ -159,10 +178,14 @@ fun CardVisual(
     }
 }
 
-/** Compact stat with a tinted icon bubble. */
+/** Compact stat with a tinted icon bubble; tappable when [onClick] is set. */
 @Composable
-fun IconStat(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, tint: Color, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+fun IconStat(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, tint: Color, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    Surface(
+        modifier = modifier.clip(MaterialTheme.shapes.large).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
@@ -174,4 +197,19 @@ fun IconStat(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Strin
             }
         }
     }
+}
+
+/** Money that counts up/down smoothly when it changes; lands on the exact value. */
+@Composable
+fun AnimatedMoney(
+    minor: Long,
+    format: (Long) -> String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val anim = remember { Animatable(minor.toFloat()) }
+    LaunchedEffect(minor) { anim.animateTo(minor.toFloat(), tween(800, easing = FastOutSlowInEasing)) }
+    val shown = if (anim.isRunning) anim.value.toLong() else minor
+    Text(format(shown), style = style, color = color, maxLines = 1, modifier = modifier)
 }

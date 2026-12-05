@@ -1,64 +1,93 @@
 # CardSense
 
-Offline, encrypted, bilingual (EN/AR) expense tracker for Egyptian bank cards and accounts.
-Current build: **0.2.0 (Phases 1 + 2)**: architecture, encrypted database, UI, and live bank SMS detection.
+Offline, encrypted, bilingual (English / Arabic) expense tracker that reads your **Banque Misr**
+SMS and turns them into a budget dashboard. Nothing leaves the phone: the app has no internet
+permission at all.
 
-## Get the APK onto your phone
+Version **1.0.0**.
 
-Pick **one** way to build it. Both produce `app-debug.apk`, which installs directly on your phone with no Play Store.
+## Install / update
 
-### Option A: GitHub (no Android Studio needed)
+**GitHub (no Android Studio):** push this folder (double-click `push-to-github.bat`), open the
+repo's **Actions** tab, wait for the green build, download **CardSense-debug-apk** and install
+the APK inside it on your phone.
 
-1. Create a **private** repository on github.com and upload this folder (or `git push` it).
-2. Open the repo's **Actions** tab. The "Build APK" workflow runs automatically (about 5–8 minutes).
-3. Open the finished run and download **CardSense-debug-apk** under *Artifacts* (it's a zip that contains the APK).
+**Android Studio:** open the folder, *Build → Build APK(s)*; the APK is in
+`app/build/outputs/apk/debug/`.
 
-### Option B: Android Studio
+On the phone: allow *Install unknown apps* for the app you open the APK from. If Android blocks
+the SMS permission for a sideloaded app: *Settings → Apps → CardSense → ⋮ → Allow restricted
+settings*, then grant it again. Updating = installing the new APK over the old one; data is kept.
 
-1. Open this folder in Android Studio and wait for Gradle sync.
-2. **Build → Build App Bundle(s) / APK(s) → Build APK(s)**. Click *locate* in the popup: `app/build/outputs/apk/debug/app-debug.apk`.
-   (Or plug the phone in with USB debugging on and press Run.)
+For a signed release build with your own key, see [RELEASE.md](RELEASE.md).
 
-### Install on the phone
+## First-time setup
 
-1. Copy `app-debug.apk` to the phone (USB, Google Drive, Telegram "Saved messages", etc.) and tap it.
-2. Allow **Install unknown apps** for the app you opened it from when Android asks.
-3. Open CardSense → Home → **Turn on** automatic tracking → allow SMS.
-4. If the SMS permission is blocked or greyed out (Android 13+ restricts sideloaded apps):
-   **Settings → Apps → CardSense → ⋮ (top right) → Allow restricted settings**, then grant SMS again.
-5. Optional: **Settings → Import past bank messages (90 days)** to load your history. This asks for SMS read access once.
+1. **Home → Turn on** automatic tracking (SMS permission).
+2. **Settings → Import past bank messages** and pick how far back (7 days to 10 years).
+3. **Settings → Pay cycle → Month starts on day 25** (your salary day).
+4. When salary / transport / call notices appear in **Review**, type each amount once.
+5. **Home → Budgets**: overall budget, plus budgets per category or card if you like.
+6. Optional: **Settings → Security → App lock**, and make a first **Back up**.
 
-Updating later: install the new APK over the old one. Data is kept.
+## What it does
 
-## What it does now
+**Reading messages**
+- Only SMS from the senders in *Settings → Read SMS only from* (default **Banque Misr**).
+  OTPs and every other sender are ignored and never stored.
+- Banque Misr formats: card purchase, ATM withdrawal, ATM/purchase reversal, declined
+  payment, InstaPay (instant transfer), account transfer, credit-card payment, credit-card
+  statement, salary and allowance notices.
+- Unknown formats are recorded automatically when they name a card/account; anything unclear
+  goes to **Review**. Every Review decision is **learned**, so the same kind of message is
+  handled automatically next time.
+- Duplicates are dropped (same SMS twice, re-imports). One card/account per set of last-4 digits.
 
-- **Live SMS detection** for the Banque Misr formats you provided:
-  card debit (English), instant transfer out (Arabic), account-to-account transfer (Arabic).
-- **Other bank messages** are read by a cautious fallback parser and always go to **Review** first, so they're never counted automatically.
-- **Ignored and never stored:** OTPs, verification codes, promos, and personal messages.
-- **Duplicates** (the same SMS received, imported or pasted twice) are dropped.
-- **Cards and accounts** named in a "your card / من حسابكم" message are added automatically. Rename or delete them in Cards.
-- **Transfers:** money sent to another person counts as spending; received money and transfers between your own accounts don't.
-- **Paste SMS** (Transactions → clipboard icon) adds a transaction from copied text, using the same rules.
-- **Encryption:** the database is encrypted (SQLCipher + Android Keystore), and the app has no internet permission.
-- **Kept data:** the SMS text is kept only while it waits for review, and account balances are never stored.
+**Money rules**: declined = 0; reversal cancels its purchase; refunds reduce spending; transfers
+between your own accounts and credit-card payments = 0; InstaPay sends count; income never
+counts as spending.
 
-## Tests
+**Screens**
+- **Home**: pay-cycle total (panel turns amber at 75%, red at 90%), safe-to-spend per day,
+  month-end estimate, income and what's left, credit-card bills, cards and accounts rows,
+  quick stats. Almost everything is tappable and opens the matching transactions.
+- **Transactions**: search, filter chips, swipe right to edit, swipe left to stop counting,
+  add cash transactions, paste an SMS, export to **Excel** or **CSV**.
+- **Analytics**: this cycle vs last, category donut with changes, 6-cycle trend, by card,
+  subscriptions and repeating bills (with next date), unusual purchases.
+- **Cards**: separate **Cards** and **Accounts** tabs; each opens a detail page (daily chart,
+  top merchants, bill status). Rename / recolour.
+- **Budgets**: overall, per category, per card; alert levels you choose (50–120%).
+- **Settings**: tracking, senders, pay cycle, income amounts, notifications, summaries,
+  app lock, backup/restore, learned formats, theme, language, delete all data.
 
-```bash
-./gradlew :core:test                 # 41 JVM tests: money, periods, SMS parser (redacted real samples)
-./gradlew connectedDebugAndroidTest  # on a device: DB encryption, constraints, SMS ingest end-to-end, navigation
-```
+**Notifications** (all local): each recorded transaction, budget levels per budget, card bill
+reminders (3 days, 1 day, due date), morning summary, weekly summary on the first day of the
+week.
 
-## Phase 1 + 2 check on your phone
+## Permissions
 
-- [ ] APK installs and opens; Home shows the "Automatic tracking" card
-- [ ] Turning it on grants SMS permission (use "Allow restricted settings" if needed)
-- [ ] Import past messages: your BM purchases and transfers appear with correct amounts and dates
-- [ ] A new BM card purchase SMS appears on Home within seconds
-- [ ] An OTP SMS does **not** appear anywhere
-- [ ] Review screen: confirm / not spending / discard work; transfers ask "I sent it / I received it / Between my accounts"
-- [ ] Arabic language: all new screens are translated and right-to-left
-- [ ] Budget bar, totals and demo data still behave as in Phase 1
+| Permission | Why | If denied |
+|---|---|---|
+| RECEIVE_SMS | Read new bank SMS as they arrive | Paste SMS manually |
+| READ_SMS | Only when you tap *Import past messages* | Live tracking only |
+| POST_NOTIFICATIONS | Transaction, budget, bill and summary alerts | Alerts shown in-app only |
+| USE_BIOMETRIC | Optional app lock | — |
 
-Report anything that's missing or wrong, ideally with the redacted SMS text.
+Not requested: INTERNET, SEND_SMS, contacts, location, default-SMS-app role.
+
+## Security
+
+- SQLCipher-encrypted database; the key is wrapped by the Android Keystore.
+- SMS text is kept only while a message waits in Review, and wiped after 30 days anyway; balances
+  are never stored.
+- Screenshots and the Recents preview are blocked (FLAG_SECURE). Backups are off for Android's
+  cloud backup; use the app's own encrypted backup (PBKDF2 + AES-256-GCM, your password).
+- Optional fingerprint / face / PIN lock, re-asked after a minute in the background.
+
+## Project layout
+
+- `core/`: pure Kotlin (parsing, money rules, insights, backup crypto) with unit tests:
+  `gradlew.bat :core:test`.
+- `data/`: Room + SQLCipher, repositories, SMS ingestion, backup.
+- `app/`: Compose UI, notifications, WorkManager daily check, app lock.

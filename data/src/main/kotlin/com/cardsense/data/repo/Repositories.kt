@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.cardsense.core.model.AccountKind
 import com.cardsense.core.model.Bank
@@ -193,6 +194,9 @@ class TransactionRepository @Inject constructor(
         savedId
     }
 
+    /** Swipe action: count / stop counting a transaction. */
+    suspend fun setExcluded(id: Long, excluded: Boolean) = dao.setExcluded(id, excluded)
+
     suspend fun delete(id: Long) = db.withTransaction {
         linker.unlink(id)
         linker.detachChildren(id)
@@ -224,6 +228,21 @@ class BudgetRepository @Inject constructor(private val dao: BudgetDao) {
     suspend fun getMonthlyOverall(): Budget? =
         dao.find(BudgetScope.OVERALL.name, "", BudgetPeriod.MONTHLY.name)?.toDomain()
 
+    fun observeAll(): Flow<List<Budget>> = dao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    /** Creates or updates the monthly budget for a category/card (or overall when [ref] is ""). */
+    suspend fun setMonthly(scope: BudgetScope, ref: String, limitMinor: Long) {
+        require(limitMinor > 0) { "Budget must be positive" }
+        val existing = dao.find(scope.name, ref, BudgetPeriod.MONTHLY.name)
+        if (existing == null) {
+            dao.insert(BudgetEntity(scope = scope, scopeRefId = ref, period = BudgetPeriod.MONTHLY, limitMinor = limitMinor, currency = "EGP"))
+        } else {
+            dao.update(existing.copy(limitMinor = limitMinor))
+        }
+    }
+
+    suspend fun delete(budget: Budget) = dao.delete(budget.id)
+
     suspend fun setMonthlyOverall(limitMinor: Long, currency: String) {
         require(limitMinor > 0) { "Budget must be positive" }
         val existing = dao.find(BudgetScope.OVERALL.name, "", BudgetPeriod.MONTHLY.name)
@@ -248,6 +267,37 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
     val autoRecord: Flow<Boolean> = store.data.map { it[AUTO_RECORD] ?: true }
     val notifyTransactions: Flow<Boolean> = store.data.map { it[NOTIFY_TXN] ?: true }
     val notifyBudget: Flow<Boolean> = store.data.map { it[NOTIFY_BUDGET] ?: true }
+
+    /** Budget alert levels in percent, e.g. [50, 80, 100]. */
+    val alertThresholds: Flow<List<Int>> = store.data.map { prefs ->
+        (prefs[THRESHOLDS] ?: "80,100").split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..200 }.distinct().sorted()
+            .ifEmpty { listOf(100) }
+    }
+    val dailySummary: Flow<Boolean> = store.data.map { it[DAILY_SUMMARY] ?: true }
+    val weeklySummary: Flow<Boolean> = store.data.map { it[WEEKLY_SUMMARY] ?: true }
+    val appLock: Flow<Boolean> = store.data.map { it[APP_LOCK] ?: false }
+    /** Day (epoch day) a summary was last posted, so it is posted once a day. */
+    val lastSummaryDay: Flow<Long> = store.data.map { it[LAST_SUMMARY] ?: 0L }
+
+    suspend fun setAlertThresholds(levels: List<Int>) {
+        store.edit { it[THRESHOLDS] = levels.distinct().sorted().joinToString(",") }
+    }
+
+    suspend fun setDailySummary(on: Boolean) {
+        store.edit { it[DAILY_SUMMARY] = on }
+    }
+
+    suspend fun setWeeklySummary(on: Boolean) {
+        store.edit { it[WEEKLY_SUMMARY] = on }
+    }
+
+    suspend fun setAppLock(on: Boolean) {
+        store.edit { it[APP_LOCK] = on }
+    }
+
+    suspend fun setLastSummaryDay(day: Long) {
+        store.edit { it[LAST_SUMMARY] = day }
+    }
 
     /** Only SMS from these senders are read (comma-separated). */
     val allowedSenders: Flow<String> = store.data.map { it[SENDERS] ?: Senders.DEFAULT }
@@ -302,6 +352,11 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         val NOTIFY_BUDGET = booleanPreferencesKey("notify_budget")
         val MONTH_START = intPreferencesKey("month_start_day")
         val SENDERS = stringPreferencesKey("allowed_senders")
+        val THRESHOLDS = stringPreferencesKey("alert_thresholds")
+        val DAILY_SUMMARY = booleanPreferencesKey("daily_summary")
+        val WEEKLY_SUMMARY = booleanPreferencesKey("weekly_summary")
+        val APP_LOCK = booleanPreferencesKey("app_lock")
+        val LAST_SUMMARY = longPreferencesKey("last_summary_day")
         val SALARY_DATES = stringPreferencesKey("salary_dates")
     }
 }

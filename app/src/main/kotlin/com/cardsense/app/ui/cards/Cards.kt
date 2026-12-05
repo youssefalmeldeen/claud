@@ -2,6 +2,7 @@ package com.cardsense.app.ui.cards
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -108,14 +109,14 @@ class CardsViewModel @Inject constructor(
     private val _addError = MutableStateFlow<AddCardError?>(null)
     val addError: StateFlow<AddCardError?> = _addError.asStateFlow()
 
-    fun addCard(bankId: String, last4Input: String, nickname: String, onDone: () -> Unit) {
+    fun addCard(bankId: String, last4Input: String, nickname: String, kind: AccountKind = AccountKind.CARD, onDone: () -> Unit) {
         val last4 = Last4.parseOrNull(last4Input)
         when {
             last4 == null -> _addError.value = AddCardError.LAST4
             nickname.isBlank() -> _addError.value = AddCardError.NICKNAME
             else -> viewModelScope.launch {
                 try {
-                    repo.addCard(bankId, last4, nickname, CARD_COLORS[(state.value.cards.size) % CARD_COLORS.size])
+                    repo.addCard(bankId, last4, nickname, CARD_COLORS[(state.value.cards.size) % CARD_COLORS.size], kind)
                     _addError.value = null
                     onDone()
                 } catch (e: DuplicateCardException) {
@@ -139,7 +140,7 @@ class CardsViewModel @Inject constructor(
 }
 
 @Composable
-fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
+fun CardsScreen(onOpenCard: (Long) -> Unit = {}, vm: CardsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val addError by vm.addError.collectAsStateWithLifecycle()
     val money = rememberMoneyFormatter()
@@ -147,6 +148,10 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
     var adding by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Card?>(null) }
     var editing by remember { mutableStateOf<Card?>(null) }
+    // Cards and accounts live in separate tabs.
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    val shownKind = if (tab == 0) AccountKind.CARD else AccountKind.ACCOUNT
+    val shown = state.cards.filter { it.card.kind == shownKind }
 
     Scaffold(
         modifier = Modifier.testTag("screen_cards"),
@@ -159,18 +164,34 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
             )
         },
     ) { padding ->
+      Column(Modifier.fillMaxSize().padding(padding)) {
+        androidx.compose.material3.TabRow(
+            selectedTabIndex = tab,
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
+            val cardCount = state.cards.count { it.card.kind == AccountKind.CARD }
+            val accountCount = state.cards.count { it.card.kind == AccountKind.ACCOUNT }
+            androidx.compose.material3.Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.tab_cards_only, cardCount)) })
+            androidx.compose.material3.Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.tab_accounts_only, accountCount)) })
+        }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!state.loading && state.cards.isEmpty()) {
-                item { EmptyState(stringResource(R.string.tab_cards), stringResource(R.string.cards_empty), null, {}) }
+            if (!state.loading && shown.isEmpty()) {
+                item {
+                    EmptyState(
+                        stringResource(if (tab == 0) R.string.tab_cards else R.string.accounts_title),
+                        stringResource(if (tab == 0) R.string.cards_empty else R.string.accounts_empty),
+                        null, {},
+                    )
+                }
             }
-            items(state.cards, key = { it.card.id }) { item ->
-                val total = state.cards.sumOf { maxOf(it.monthMinor, 0L) }
+            items(shown, key = { it.card.id }) { item ->
+                val total = shown.sumOf { maxOf(it.monthMinor, 0L) }
                 val share = if (total > 0) maxOf(item.monthMinor, 0L).toFloat() / total else 0f
-                Box(Modifier.clickable { editing = item.card }) {
+                Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onOpenCard(item.card.id) }) {
                     CardVisual(
                         nickname = item.card.nickname,
                         subtitle = listOfNotNull(
@@ -192,6 +213,7 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
                 }
             }
         }
+      }
     }
 
     if (adding) {
@@ -200,7 +222,7 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
             arabic = arabic,
             error = addError,
             onDismiss = { adding = false },
-            onSave = { bankId, last4, nickname -> vm.addCard(bankId, last4, nickname) { adding = false } },
+            onSave = { bankId, last4, nickname -> vm.addCard(bankId, last4, nickname, shownKind) { adding = false } },
         )
     }
 
@@ -288,7 +310,7 @@ private fun AddCardDialog(
 }
 
 @Composable
-private fun EditCardDialog(card: Card, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
+internal fun EditCardDialog(card: Card, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
     var name by remember { mutableStateOf(card.nickname) }
     var color by remember { mutableStateOf(card.colorArgb) }
     AlertDialog(

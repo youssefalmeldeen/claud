@@ -1,6 +1,9 @@
 package com.cardsense.app.ui.common
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,12 +134,24 @@ fun BarChart(
     highlightIndex: Int?,
     contentDescription: String,
     modifier: Modifier = Modifier,
+    color: Color? = null,
+    onBarClick: ((Int) -> Unit)? = null,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val base = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    val highlight = MaterialTheme.colorScheme.secondary
+    val base = (color ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.55f)
+    val highlight = color ?: MaterialTheme.colorScheme.secondary
     val baseline = MaterialTheme.colorScheme.outline
-    Canvas(modifier.fillMaxWidth().height(140.dp).semantics { this.contentDescription = contentDescription }) {
+    val tap = if (onBarClick != null && values.isNotEmpty()) {
+        Modifier.pointerInput(values) {
+            detectTapGestures { offset ->
+                val slot = size.width.toFloat() / values.size
+                var idx = (offset.x / slot).toInt().coerceIn(0, values.size - 1)
+                if (rtl) idx = values.size - 1 - idx
+                onBarClick(idx)
+            }
+        }
+    } else Modifier
+    Canvas(modifier.fillMaxWidth().height(140.dp).then(tap).semantics { this.contentDescription = contentDescription }) {
         if (values.isEmpty()) return@Canvas
         val maxValue = max(values.maxOf { max(it, 0L) }, 1L)
         val slot = size.width / values.size
@@ -157,11 +172,11 @@ fun BarChart(
 }
 
 @Composable
-fun BreakdownList(entries: List<BreakdownEntry>, money: MoneyFormatter) {
+fun BreakdownList(entries: List<BreakdownEntry>, money: MoneyFormatter, onClick: ((BreakdownEntry) -> Unit)? = null) {
     val total = entries.sumOf { max(it.minor, 0L) }.coerceAtLeast(1L)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         entries.forEach { e ->
-            Column {
+            Column(if (onClick != null) Modifier.clip(MaterialTheme.shapes.small).clickable { onClick(e) } else Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(Color(e.colorArgb)))
                     Spacer(Modifier.width(8.dp))
@@ -219,18 +234,12 @@ fun TransactionRow(item: TransactionItem, money: MoneyFormatter, dates: DateForm
         else -> when {
             item.type == TransactionType.REFUND || item.type == TransactionType.TRANSFER_IN -> status.good
             item.categoryId == "instapay" -> com.cardsense.app.ui.theme.Palette.Violet
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> categoryColor(item.categoryId)
         }
     }
 
     Row(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        val iconTint = if (item.categoryId == "instapay") com.cardsense.app.ui.theme.Palette.Violet else MaterialTheme.colorScheme.secondary
-        Box(
-            Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).background(iconTint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(categoryIcon(item.categoryId), contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
-        }
+        CategoryAvatar(item)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.merchant, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -253,6 +262,27 @@ fun TransactionRow(item: TransactionItem, money: MoneyFormatter, dates: DateForm
                 textDecoration = if (inactive) TextDecoration.LineThrough else null,
             )
             if (tag != null) Text(tag, style = MaterialTheme.typography.labelSmall, color = tagColor)
+        }
+    }
+}
+
+/**
+ * Leading badge of a transaction: the category icon on the category colour, or, for money
+ * sent to / received from a person (InstaPay, transfers, income), that person's initials.
+ */
+@Composable
+fun CategoryAvatar(item: TransactionItem, size: androidx.compose.ui.unit.Dp = 44.dp) {
+    val tint = categoryColor(item.categoryId)
+    val personLike = item.type == TransactionType.TRANSFER_OUT || item.type == TransactionType.TRANSFER_IN
+    val initials = if (personLike && item.categoryId != "income") initialsOf(item.merchant) else null
+    Box(
+        Modifier.size(size).clip(MaterialTheme.shapes.medium).background(tint.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (initials != null) {
+            Text(initials, color = tint, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        } else {
+            Icon(categoryIcon(item.categoryId), contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.5f))
         }
     }
 }

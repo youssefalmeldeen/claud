@@ -345,7 +345,7 @@ fun TransactionEditScreen(onDone: () -> Unit, vm: TransactionEditViewModel = hil
                                 selected = s.categoryId == c.id,
                                 onClick = { vm.update { it.copy(categoryId = c.id) } },
                                 label = { Text(localized(c.nameEn, c.nameAr, arabic)) },
-                                leadingIcon = { Icon(categoryIcon(c.id), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                leadingIcon = { Icon(categoryIcon(c.id), contentDescription = null, tint = com.cardsense.app.ui.common.categoryColor(c.id), modifier = Modifier.size(18.dp)) },
                             )
                         }
                     }

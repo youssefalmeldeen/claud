@@ -22,6 +22,7 @@ import com.cardsense.core.time.PeriodCalculator
 import com.cardsense.data.db.CardEntity
 import com.cardsense.data.db.CardStatementEntity
 import com.cardsense.data.db.IncomeSourceEntity
+import com.cardsense.data.repo.CardDeduplicator
 import com.cardsense.data.repo.SettingsRepository
 import com.cardsense.data.db.CardSenseDatabase
 import com.cardsense.data.db.RawSmsEntity
@@ -73,6 +74,7 @@ class SmsIngestor @Inject constructor(
     private val settings: SettingsRepository,
 ) {
     private val linker = TransactionLinker(db)
+    private val dedup = CardDeduplicator(db)
 
     /** Builtin formats plus the ones learned from Review (learned ones first). */
     private suspend fun currentParser(): SmsParser {
@@ -178,20 +180,11 @@ class SmsIngestor @Inject constructor(
 
     private suspend fun ingestStatement(st: CardStatement, receivedAt: Instant): IngestResult = db.withTransaction {
         val cards = db.cardDao()
-        val card = cards.find(st.bankId, st.last4.value) ?: run {
-            val bankName = SeedData.banks.firstOrNull { it.id == st.bankId }?.nameEn ?: st.bankId
-            val id = cards.insert(
-                CardEntity(
-                    bankId = st.bankId,
-                    last4 = st.last4.value,
-                    nickname = "$bankName credit card ••${st.last4.value}",
-                    colorArgb = AUTO_COLORS[cards.count() % AUTO_COLORS.size],
-                    kind = AccountKind.CARD,
-                    autoAdded = true,
-                )
-            )
-            cards.get(id)!!
-        }
+        val bankName = SeedData.banks.firstOrNull { it.id == st.bankId }?.nameEn ?: st.bankId
+        val card = dedup.ensure(
+            st.bankId, st.last4.value, AccountKind.CARD, "$bankName credit card ••${st.last4.value}",
+            AUTO_COLORS[cards.count() % AUTO_COLORS.size],
+        )
         val due = st.dueDate.toEpochDay()
         val existing = db.statementDao().find(card.id, due)
         val id = if (existing != null) {
@@ -279,38 +272,28 @@ class SmsIngestor @Inject constructor(
                 // A debit from a card we don't know yet: add it under "Other bank" so it
                 // shows on the dashboard; the user can rename it.
                 val kind = if (p.type == TransactionType.TRANSFER_OUT) AccountKind.ACCOUNT else AccountKind.CARD
-                val id = cards.insert(
-                    CardEntity(
-                        bankId = SeedData.OTHER_BANK_ID,
-                        last4 = last4.value,
-                        nickname = (if (p.instaPay) "InstaPay" else if (kind == AccountKind.ACCOUNT) "Account" else "Card") + " ••${last4.value}",
-                        colorArgb = AUTO_COLORS[cards.count() % AUTO_COLORS.size],
-                        kind = kind,
-                        autoAdded = true,
-                    )
+                val card = dedup.ensure(
+                    SeedData.OTHER_BANK_ID, last4.value, kind,
+                    (if (p.instaPay) "InstaPay" else if (kind == AccountKind.ACCOUNT) "Account" else "Card") + " ••${last4.value}",
+                    AUTO_COLORS[cards.count() % AUTO_COLORS.size],
                 )
-                return cards.get(id) to null
+                return card to null
             }
             return null to null
         }
         val last4 = p.last4
         var source = last4?.let { cards.find(bankId, it.value) }
-        if (source == null && p.sourceOwned && last4 != null) {
-            val bankName = SeedData.banks.firstOrNull { it.id == bankId }?.nameEn ?: bankId
-            val label = if (p.accountKind == AccountKind.ACCOUNT) "$bankName account" else bankName
-            val id = cards.insert(
-                CardEntity(
-                    bankId = bankId,
-                    last4 = last4.value,
-                    nickname = "$label ••${last4.value}",
-                    colorArgb = AUTO_COLORS[cards.count() % AUTO_COLORS.size],
-                    kind = p.accountKind,
-                    autoAdded = true,
-                )
-            )
-            source = cards.get(id)
+        if (source == null && last4 != null) {
+            source = if (p.sourceOwned) {
+                // Reuses the same digits under "Other bank" (and moves them to this bank) before adding.
+                val bankName = SeedData.banks.firstOrNull { it.id == bankId }?.nameEn ?: bankId
+                val label = if (p.accountKind == AccountKind.ACCOUNT) "$bankName account" else bankName
+                dedup.ensure(bankId, last4.value, p.accountKind, "$label ••${last4.value}", AUTO_COLORS[cards.count() % AUTO_COLORS.size])
+            } else {
+                cards.findByLast4(last4.value).singleOrNull { !it.isDemo }
+            }
         }
-        val dest = p.toLast4?.let { cards.find(bankId, it.value) }
+        val dest = p.toLast4?.let { cards.find(bankId, it.value) ?: cards.findByLast4(it.value).singleOrNull { c -> !c.isDemo } }
         return source to dest
     }
 

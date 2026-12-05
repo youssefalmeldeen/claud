@@ -16,8 +16,9 @@ import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /**
- * Once a day (around 10:00): credit-card bill reminders and the budget check, so alerts
- * still fire on days with no bank SMS. Runs offline; WorkManager survives reboots.
+ * Once a day (around 10:00): credit-card bill reminders, budget check, morning summary
+ * (and weekly summary on the first day of the week), and SMS-text retention. Runs offline;
+ * WorkManager survives reboots.
  */
 class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -25,17 +26,25 @@ class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
     @InstallIn(SingletonComponent::class)
     interface Deps {
         fun notifier(): Notifier
+        fun database(): com.cardsense.data.db.CardSenseDatabase
     }
 
     override suspend fun doWork(): Result {
-        val notifier = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).notifier()
+        val deps = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java)
+        val notifier = deps.notifier()
         runCatching { notifier.checkCardBills() }
         runCatching { notifier.checkBudget() }
+        runCatching { notifier.postSummaries() }
+        // Retention: stored SMS text (kept only for Review) is wiped after 30 days; the hash stays for dedupe.
+        runCatching {
+            deps.database().rawSmsDao().purgeBodiesBefore(System.currentTimeMillis() - RETENTION_DAYS * 86_400_000L)
+        }
         return Result.success()
     }
 
     companion object {
         private const val NAME = "daily-check"
+        private const val RETENTION_DAYS = 30L
 
         fun schedule(context: Context) {
             val now = LocalDateTime.now(ZoneId.of("Africa/Cairo"))

@@ -15,6 +15,7 @@ import com.cardsense.app.MainActivity
 import com.cardsense.app.R
 import com.cardsense.app.ui.common.formatMoney
 import com.cardsense.core.calc.SpendingRules
+import com.cardsense.core.insight.SafeToSpend
 import com.cardsense.core.model.BudgetPeriod
 import com.cardsense.core.model.BudgetScope
 import com.cardsense.core.model.TransactionStatus
@@ -142,32 +143,98 @@ class Notifier @Inject constructor(
     private fun dateText(d: java.time.LocalDate): String =
         java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale()).format(d)
 
-    /** Fires the 80% / 100% monthly-budget alerts that have not fired yet this month. */
+    /**
+     * Budget alerts for every monthly budget (overall, per category, per card) at the
+     * levels chosen in Settings. Each level fires once per budget per pay cycle
+     * (alert_state), and never again in the same cycle after a refund.
+     */
     suspend fun checkBudget() {
         if (!settings.notifyBudget.first()) return
-        val budget = db.budgetDao().find(BudgetScope.OVERALL.name, "", BudgetPeriod.MONTHLY.name) ?: return
-        if (budget.limitMinor <= 0) return
+        val levels = settings.alertThresholds.first()
         val month = periods.month(clock.instant())
         val start = month.start.toEpochMilli()
-        val spent = monthSpent(start, month.endExclusive.toEpochMilli())
-        val pct = (spent * 100 / budget.limitMinor).toInt()
-
-        var fired: Int? = null
-        for (threshold in THRESHOLDS) {
-            if (pct < threshold) break
-            val inserted = db.alertStateDao().insert(AlertStateEntity(budget.id, start, threshold, clock.millis()))
-            if (inserted != -1L) fired = threshold
+        val txns = db.transactionDao().between(start, month.endExclusive.toEpochMilli()).map { it.toDomain() }
+        val categories = db.categoryDao().observeAll().first().associateBy { it.id }
+        db.budgetDao().all().filter { it.period == BudgetPeriod.MONTHLY && it.limitMinor > 0 }.forEach { budget ->
+            val scoped = when (budget.scope) {
+                BudgetScope.OVERALL -> txns
+                BudgetScope.CATEGORY -> txns.filter { it.categoryId == budget.scopeRefId }
+                BudgetScope.CARD -> txns.filter { it.cardId?.toString() == budget.scopeRefId }
+            }
+            val spent = SpendingRules.netMinor(scoped)
+            val pct = (spent * 100 / budget.limitMinor).toInt()
+            var fired: Int? = null
+            for (level in levels) {
+                if (pct < level) break
+                if (db.alertStateDao().insert(AlertStateEntity(budget.id, start, level, clock.millis())) != -1L) fired = level
+            }
+            val level = fired ?: return@forEach
+            val name = when (budget.scope) {
+                BudgetScope.OVERALL -> context.getString(R.string.budget_overall)
+                BudgetScope.CATEGORY -> categories[budget.scopeRefId]?.let { if (isArabic()) it.nameAr.ifBlank { it.nameEn } else it.nameEn } ?: budget.scopeRefId
+                BudgetScope.CARD -> budget.scopeRefId.toLongOrNull()?.let { db.cardDao().get(it)?.nickname } ?: "••"
+            }
+            val (title, body) = if (level >= 100) {
+                context.getString(R.string.notif_budget_over_named, name) to
+                    context.getString(R.string.notif_budget_over_body, money(spent), money(budget.limitMinor), money(spent - budget.limitMinor))
+            } else {
+                context.getString(R.string.notif_budget_warn_named, pct, name) to
+                    context.getString(R.string.notif_budget_warn_body, money(budget.limitMinor - spent), money(budget.limitMinor))
+            }
+            post(CH_BUDGET, (NOTIF_BUDGET_BASE + budget.id).toInt(), title, body)
         }
-        val threshold = fired ?: return
-        val (title, body) = if (threshold >= 100) {
-            context.getString(R.string.notif_budget_over_title) to
-                context.getString(R.string.notif_budget_over_body, money(spent), money(budget.limitMinor), money(spent - budget.limitMinor))
-        } else {
-            context.getString(R.string.notif_budget_warn_title, pct) to
-                context.getString(R.string.notif_budget_warn_body, money(budget.limitMinor - spent), money(budget.limitMinor))
-        }
-        post(CH_BUDGET, NOTIF_BUDGET_ID, title, body)
     }
+
+    /**
+     * Morning summary (once a day): yesterday's spending, the cycle so far and how much
+     * can be spent per day to stay within the budget. On the first day of the week it
+     * also covers last week.
+     */
+    suspend fun postSummaries() {
+        val now = clock.instant()
+        val today = periods.localDate(now)
+        if (settings.lastSummaryDay.first() == today.toEpochDay()) return
+        val daily = settings.dailySummary.first()
+        val weekly = settings.weeklySummary.first() && periods.week(now).start == periods.day(now).start
+        if (!daily && !weekly) return
+        settings.setLastSummaryDay(today.toEpochDay())
+
+        val yesterday = periods.day(now.minusSeconds(86_400))
+        val month = periods.month(now)
+        val ySpent = monthSpent(yesterday.start.toEpochMilli(), yesterday.endExclusive.toEpochMilli())
+        val mSpent = monthSpent(month.start.toEpochMilli(), month.endExclusive.toEpochMilli())
+        val budget = db.budgetDao().find(BudgetScope.OVERALL.name, "", BudgetPeriod.MONTHLY.name)?.limitMinor
+        val daysLeft = periods.datesIn(month).count { it >= today }
+        val safe = SafeToSpend.perDayMinor(budget, mSpent, daysLeft)
+
+        if (daily) {
+            val body = buildString {
+                append(context.getString(R.string.summary_month, money(mSpent)))
+                if (budget != null) append(" / ").append(money(budget))
+                if (safe != null) append('\n').append(context.getString(R.string.summary_safe, money(safe)))
+            }
+            post(CH_SUMMARY, NOTIF_DAILY_ID, context.getString(R.string.summary_daily_title, money(ySpent)), body)
+        }
+        if (weekly) {
+            val lastWeek = periods.week(now.minusSeconds(86_400))
+            val txns = db.transactionDao().between(lastWeek.start.toEpochMilli(), lastWeek.endExclusive.toEpochMilli()).map { it.toDomain() }
+            val wSpent = SpendingRules.netMinor(txns)
+            val prev = periods.week(lastWeek.start.minusSeconds(1))
+            val pSpent = monthSpent(prev.start.toEpochMilli(), prev.endExclusive.toEpochMilli())
+            val top = txns.filter(SpendingRules::isSpending).groupBy { it.categoryId }
+                .maxByOrNull { (_, l) -> SpendingRules.netMinor(l) }?.key
+            val topName = top?.let { id -> db.categoryDao().observeAll().first().firstOrNull { it.id == id } }
+                ?.let { if (isArabic()) it.nameAr.ifBlank { it.nameEn } else it.nameEn }
+            val change = if (pSpent > 0) ((wSpent - pSpent) * 100 / pSpent).toInt() else null
+            val body = listOfNotNull(
+                change?.let { context.getString(if (it >= 0) R.string.summary_week_up else R.string.summary_week_down, kotlin.math.abs(it)) },
+                topName?.let { context.getString(R.string.summary_week_top, it) },
+            ).joinToString("\n")
+            post(CH_SUMMARY, NOTIF_WEEKLY_ID, context.getString(R.string.summary_weekly_title, money(wSpent)), body)
+        }
+    }
+
+    private fun isArabic(): Boolean = locale().language == "ar"
 
     private suspend fun monthSpent(start: Long, end: Long): Long =
         SpendingRules.netMinor(db.transactionDao().between(start, end).map { it.toDomain() })
@@ -223,13 +290,19 @@ class Notifier @Inject constructor(
                 NotificationChannel(CH_BUDGET, context.getString(R.string.channel_budget), NotificationManager.IMPORTANCE_HIGH)
                     .apply { description = context.getString(R.string.channel_budget_desc) }
             )
+            nm.createNotificationChannel(
+                NotificationChannel(CH_SUMMARY, context.getString(R.string.channel_summary), NotificationManager.IMPORTANCE_LOW)
+                    .apply { description = context.getString(R.string.channel_summary_desc) }
+            )
         }
 
         private const val CH_TXN = "transactions"
         private const val CH_BUDGET = "budget"
+        private const val CH_SUMMARY = "summary"
+        private const val NOTIF_DAILY_ID = 2
+        private const val NOTIF_WEEKLY_ID = 3
+        private const val NOTIF_BUDGET_BASE = 100_000L
         private const val NOTIF_TXN_BASE = 1_000L
-        private const val NOTIF_BUDGET_ID = 1
         private const val NOTIF_BILL_BASE = 500_000L
-        private val THRESHOLDS = listOf(80, 100)
     }
 }

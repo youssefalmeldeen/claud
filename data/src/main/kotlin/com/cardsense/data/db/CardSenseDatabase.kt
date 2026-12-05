@@ -31,6 +31,7 @@ abstract class CardSenseDatabase : RoomDatabase() {
     abstract fun merchantRuleDao(): MerchantRuleDao
     abstract fun statementDao(): StatementDao
     abstract fun incomeSourceDao(): IncomeSourceDao
+    abstract fun backupDao(): BackupDao
 
     companion object {
         const val NAME = "cardsense.db"

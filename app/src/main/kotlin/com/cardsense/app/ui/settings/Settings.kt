@@ -50,6 +50,7 @@ import androidx.lifecycle.viewModelScope
 import com.cardsense.app.BuildConfig
 import com.cardsense.app.R
 import com.cardsense.app.ui.common.rememberMoneyFormatter
+import com.cardsense.data.repo.BackupService
 import com.cardsense.data.repo.IncomeRepository
 import com.cardsense.data.repo.IncomeSource
 import com.cardsense.data.repo.LearnedFormatsRepository
@@ -88,7 +89,19 @@ data class SettingsUiState(
     val incomeSources: List<IncomeSource> = emptyList(),
     val learnedFormats: Int = 0,
     val allowedSenders: String = "",
+    val dailySummary: Boolean = true,
+    val weeklySummary: Boolean = true,
+    val appLock: Boolean = false,
 )
+
+sealed interface BackupState {
+    data object Idle : BackupState
+    data object Working : BackupState
+    data class Saved(val transactions: Int) : BackupState
+    data class Restored(val transactions: Int) : BackupState
+    data object WrongPassword : BackupState
+    data object Failed : BackupState
+}
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -99,6 +112,7 @@ class SettingsViewModel @Inject constructor(
     private val importer: SmsInboxImporter,
     private val income: IncomeRepository,
     private val learned: LearnedFormatsRepository,
+    private val backups: BackupService,
 ) : ViewModel() {
 
     val state: StateFlow<SettingsUiState> = combine(
@@ -113,6 +127,9 @@ class SettingsViewModel @Inject constructor(
             s.copy(monthStartDay = c.monthStartDay, incomeSources = i, learnedFormats = l)
         }
         .combine(settings.allowedSenders) { s, senders -> s.copy(allowedSenders = senders) }
+        .combine(combine(settings.dailySummary, settings.weeklySummary, settings.appLock) { d, w, l -> Triple(d, w, l) }) { s, (d, w, l) ->
+            s.copy(dailySummary = d, weeklySummary = w, appLock = l)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     private val _wiped = MutableStateFlow(false)
@@ -127,16 +144,43 @@ class SettingsViewModel @Inject constructor(
     fun setIncomeAmount(source: IncomeSource, minor: Long) = viewModelScope.launch { income.setAmount(source, minor) }
     fun forgetLearned() = viewModelScope.launch { learned.forgetAll() }
     fun setAllowedSenders(list: String) = viewModelScope.launch { settings.setAllowedSenders(list) }
+    fun setDailySummary(on: Boolean) = viewModelScope.launch { settings.setDailySummary(on) }
+    fun setWeeklySummary(on: Boolean) = viewModelScope.launch { settings.setWeeklySummary(on) }
+    fun setAppLock(on: Boolean) = viewModelScope.launch { settings.setAppLock(on) }
+
+    private val _backup = MutableStateFlow<BackupState>(BackupState.Idle)
+    val backupState: StateFlow<BackupState> = _backup.asStateFlow()
+
+    fun backup(uri: android.net.Uri, password: CharArray) = viewModelScope.launch {
+        _backup.value = BackupState.Working
+        _backup.value = runCatching { BackupState.Saved(backups.export(uri, password).transactions) }.getOrElse { BackupState.Failed }
+        password.fill(' ')
+    }
+
+    fun restore(uri: android.net.Uri, password: CharArray) = viewModelScope.launch {
+        _backup.value = BackupState.Working
+        _backup.value = try {
+            BackupState.Restored(backups.restore(uri, password).transactions)
+        } catch (e: com.cardsense.core.backup.BackupCrypto.WrongPasswordOrDamaged) {
+            BackupState.WrongPassword
+        } catch (e: Exception) {
+            BackupState.Failed
+        }
+        password.fill(' ')
+    }
     fun loadDemo() = viewModelScope.launch { demo.load() }
     fun clearDemo() = viewModelScope.launch { demo.clear() }
     private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
     val importState: StateFlow<ImportState> = _import.asStateFlow()
 
+    /** How far back the next import goes (chosen in the dialog). */
+    var importDays: Long = 90
+
     fun importPast() {
         if (_import.value == ImportState.Running) return
         viewModelScope.launch {
             _import.value = ImportState.Running
-            _import.value = runCatching { ImportState.Done(importer.import(days = 90)) }
+            _import.value = runCatching { ImportState.Done(importer.import(days = importDays)) }
                 .getOrElse { ImportState.Denied }
         }
     }
@@ -161,7 +205,7 @@ sealed interface ImportState {
 private enum class Language(val tag: String) { SYSTEM(""), EN("en"), AR("ar") }
 
 @Composable
-fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onOpenBudgets: () -> Unit = {}, vm: SettingsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val wiped by vm.wiped.collectAsStateWithLifecycle()
     val importState by vm.importState.collectAsStateWithLifecycle()
@@ -199,6 +243,13 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClick = onOpenBudgets).padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.settings_all_budgets), modifier = Modifier.weight(1f))
+                    Text("›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
 
@@ -209,11 +260,17 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                 SectionCard(title = stringResource(R.string.settings_sms)) {
                     Text(stringResource(R.string.sms_on), color = MaterialTheme.colorScheme.secondary)
                     Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = {
+                    var choosingDays by remember { mutableStateOf(false) }
+                    if (choosingDays) {
+                        ImportDaysDialog(onDismiss = { choosingDays = false }) { days ->
+                            choosingDays = false
+                            vm.importDays = days
                             if (context.hasPermission(Manifest.permission.READ_SMS)) vm.importPast()
                             else readSmsLauncher.launch(Manifest.permission.READ_SMS)
-                        },
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { choosingDays = true },
                         enabled = importState != ImportState.Running,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -303,6 +360,8 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
             }
         }
 
+        item { SecurityAndBackupSection(state, vm) }
+
         item {
             SectionCard(title = stringResource(R.string.settings_learned)) {
                 Text(
@@ -321,6 +380,10 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                 ToggleRow(stringResource(R.string.setting_notify_txn), stringResource(R.string.setting_notify_txn_help), state.notifyTransactions, vm::setNotifyTransactions)
                 Spacer(Modifier.height(8.dp))
                 ToggleRow(stringResource(R.string.setting_notify_budget), stringResource(R.string.setting_notify_budget_help), state.notifyBudget, vm::setNotifyBudget)
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(stringResource(R.string.setting_daily_summary), stringResource(R.string.setting_daily_summary_help), state.dailySummary, vm::setDailySummary)
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(stringResource(R.string.setting_weekly_summary), stringResource(R.string.setting_weekly_summary_help), state.weeklySummary, vm::setWeeklySummary)
             }
         }
 
@@ -469,6 +532,151 @@ private fun SendersDialog(current: String, onDismiss: () -> Unit, onSave: (Strin
             }
         },
         confirmButton = { TextButton(onClick = { onSave(text) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Pick how far back to read the inbox: presets or any number of days (1-3650). */
+@Composable
+private fun ImportDaysDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    var custom by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.import_days_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(7L, 30L, 90L, 180L, 365L).chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { d ->
+                            androidx.compose.material3.FilterChip(
+                                selected = false,
+                                onClick = { onPick(d) },
+                                label = { Text(stringResource(R.string.import_days_n, d.toInt())) },
+                            )
+                        }
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = custom,
+                    onValueChange = { v -> custom = v.filter { it.isDigit() }.take(4) },
+                    label = { Text(stringResource(R.string.import_days_custom)) },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = custom.toLongOrNull()?.let { it in 1..3650 } == true,
+                onClick = { custom.toLongOrNull()?.let(onPick) },
+            ) { Text(stringResource(R.string.import_past)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun SecurityAndBackupSection(state: SettingsUiState, vm: SettingsViewModel) {
+    val context = LocalContext.current
+    val backupState by vm.backupState.collectAsStateWithLifecycle()
+    var lockError by remember { mutableStateOf(false) }
+    var askPasswordFor by remember { mutableStateOf<Pair<Boolean, android.net.Uri>?>(null) } // true = backup
+    val createLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        uri?.let { askPasswordFor = true to it }
+    }
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { askPasswordFor = false to it }
+    }
+
+    SectionCard(title = stringResource(R.string.settings_security)) {
+        ToggleRow(stringResource(R.string.setting_app_lock), stringResource(R.string.setting_app_lock_help), state.appLock) { on ->
+            if (on && !com.cardsense.app.security.AppLock.canUse(context)) lockError = true
+            else { lockError = false; vm.setAppLock(on) }
+        }
+        if (lockError) {
+            Text(stringResource(R.string.setting_app_lock_unavailable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.backup_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { createLauncher.launch("CardSense-backup-${java.time.LocalDate.now()}.csbackup") },
+                enabled = backupState != BackupState.Working,
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.backup_now)) }
+            OutlinedButton(
+                onClick = { openLauncher.launch(arrayOf("*/*")) },
+                enabled = backupState != BackupState.Working,
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.backup_restore)) }
+        }
+        val msg = when (val b = backupState) {
+            BackupState.Working -> stringResource(R.string.backup_working)
+            is BackupState.Saved -> stringResource(R.string.backup_saved, b.transactions)
+            is BackupState.Restored -> stringResource(R.string.backup_restored, b.transactions)
+            BackupState.WrongPassword -> stringResource(R.string.backup_wrong_password)
+            BackupState.Failed -> stringResource(R.string.backup_failed)
+            BackupState.Idle -> null
+        }
+        msg?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (backupState == BackupState.WrongPassword || backupState == BackupState.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+            )
+        }
+    }
+
+    askPasswordFor?.let { (isBackup, uri) ->
+        PasswordDialog(
+            confirm = isBackup,
+            onDismiss = { askPasswordFor = null },
+        ) { pw ->
+            askPasswordFor = null
+            if (isBackup) vm.backup(uri, pw) else vm.restore(uri, pw)
+        }
+    }
+}
+
+/** Password for a backup (typed twice) or for restoring one. Never stored. */
+@Composable
+private fun PasswordDialog(confirm: Boolean, onDismiss: () -> Unit, onDone: (CharArray) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    val min = com.cardsense.core.backup.BackupCrypto.MIN_PASSWORD
+    val valid = pw.length >= min && (!confirm || pw == pw2)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (confirm) R.string.backup_password_new else R.string.backup_password)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = pw,
+                    onValueChange = { pw = it },
+                    label = { Text(stringResource(R.string.backup_password)) },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (confirm) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = pw2,
+                        onValueChange = { pw2 = it },
+                        label = { Text(stringResource(R.string.backup_password_again)) },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(stringResource(R.string.backup_password_help, min), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = valid, onClick = { onDone(pw.toCharArray()) }) { Text(stringResource(R.string.ok)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

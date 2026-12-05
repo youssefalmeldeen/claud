@@ -1,5 +1,20 @@
 package com.cardsense.app.ui.transactions
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.draw.clip
+import com.cardsense.app.ui.common.TransactionItem
+import com.cardsense.app.ui.theme.LocalStatusColors
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,11 +71,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.cardsense.app.R
 import com.cardsense.app.ui.common.EmptyState
-import com.cardsense.app.ui.common.TransactionItem
 import com.cardsense.app.ui.common.TransactionRow
 import com.cardsense.app.ui.common.rememberDateFormatter
 import com.cardsense.app.ui.common.rememberMoneyFormatter
 import com.cardsense.app.ui.common.toItem
+import androidx.lifecycle.SavedStateHandle
+import com.cardsense.core.calc.SpendingRules
+import com.cardsense.core.model.Transaction
+import com.cardsense.core.model.TransactionStatus
+import com.cardsense.core.model.TransactionType
+import com.cardsense.core.parse.InstaPay
 import com.cardsense.core.time.PeriodCalculator
 import com.cardsense.data.repo.CardRepository
 import com.cardsense.data.repo.TransactionRepository
@@ -75,49 +95,114 @@ import javax.inject.Inject
 
 data class DayGroup(val date: LocalDate, val items: List<TransactionItem>)
 
+/** Quick filters shown as chips above the list. */
+enum class TxnKind { ALL, SPENDING, INSTAPAY, ATM, INCOME, REFUNDS, DECLINED }
+
 data class TransactionsUiState(
     val loading: Boolean = true,
     val groups: List<DayGroup> = emptyList(),
     val query: String = "",
     val pendingReview: Int = 0,
+    val kind: TxnKind = TxnKind.ALL,
+    /** Opened from a tap elsewhere (card, category, day): shows a back button and a title. */
+    val filtered: Boolean = false,
+    val title: String? = null,
+    /** Net spending of what is shown. */
+    val totalMinor: Long = 0,
+    val count: Int = 0,
 )
+
+/** What a tap elsewhere wants to see in the list. Days are LocalDate.toEpochDay(). */
+data class ListQuery(
+    val cardId: Long? = null,
+    val categoryId: String? = null,
+    val fromDay: Long? = null,
+    val toDay: Long? = null,
+    val title: String? = null,
+)
+
+/** Route arguments for the filtered list (all optional). */
+object TxnListArgs {
+    const val CARD = "card"
+    const val CATEGORY = "cat"
+    const val FROM_DAY = "from"
+    const val TO_DAY = "to"
+    const val TITLE = "title"
+}
 
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
-    transactions: TransactionRepository,
+    savedState: SavedStateHandle,
+    private val transactions: TransactionRepository,
     cards: CardRepository,
     periods: PeriodCalculator,
     private val ingestor: SmsIngestor,
     private val exporter: TransactionExporter,
 ) : ViewModel() {
 
-    private val query = MutableStateFlow("")
+    private val filterCard: Long? = savedState.get<Long>(TxnListArgs.CARD)?.takeIf { it > 0 }
+    private val filterCategory: String? = savedState.get<String>(TxnListArgs.CATEGORY)?.takeIf { it.isNotBlank() }
+    private val fromDay: Long? = savedState.get<Long>(TxnListArgs.FROM_DAY)?.takeIf { it >= 0 }
+    private val toDay: Long? = savedState.get<Long>(TxnListArgs.TO_DAY)?.takeIf { it >= 0 }
+    private val title: String? = savedState.get<String>(TxnListArgs.TITLE)?.takeIf { it.isNotBlank() }
+    private val filtered = filterCard != null || filterCategory != null || fromDay != null || toDay != null
 
-    // Prototype: latest 500. Phase 3 adds paging, filters, edit and export.
+    private val query = MutableStateFlow("")
+    private val kind = MutableStateFlow(TxnKind.ALL)
+
     val state: StateFlow<TransactionsUiState> = combine(
-        transactions.observeRecent(500),
+        transactions.observeRecent(if (filtered) 5000 else 1000),
         cards.observeCards(),
         query,
-    ) { txns, cardList, q ->
+        kind,
+    ) { txns, cardList, q, k ->
         val cardMap = cardList.associateBy { it.id }
         val needle = q.trim()
-        val matching = txns.filter {
-            needle.isEmpty() ||
-                it.merchantDisplay.contains(needle, ignoreCase = true) ||
-                it.note?.contains(needle, ignoreCase = true) == true
+        val matching = txns.filter { t ->
+            val day = periods.localDate(t.occurredAt).toEpochDay()
+            (filterCard == null || t.cardId == filterCard) &&
+                (filterCategory == null || t.categoryId == filterCategory) &&
+                (fromDay == null || day >= fromDay) &&
+                (toDay == null || day <= toDay) &&
+                matchesKind(t, k) &&
+                (needle.isEmpty() ||
+                    t.merchantDisplay.contains(needle, ignoreCase = true) ||
+                    t.note?.contains(needle, ignoreCase = true) == true)
         }
         TransactionsUiState(
             loading = false,
             query = q,
+            kind = k,
+            filtered = filtered,
+            title = title,
+            totalMinor = SpendingRules.netMinor(matching),
+            count = matching.size,
             groups = matching.groupBy { periods.localDate(it.occurredAt) }
                 .map { (date, list) -> DayGroup(date, list.map { it.toItem(cardMap) }) },
         )
     }.combine(transactions.observePendingCount()) { s, n -> s.copy(pendingReview = n) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TransactionsUiState())
 
+    private fun matchesKind(t: Transaction, k: TxnKind): Boolean = when (k) {
+        TxnKind.ALL -> true
+        TxnKind.SPENDING -> SpendingRules.isSpending(t)
+        TxnKind.INSTAPAY -> t.categoryId == InstaPay.CATEGORY_ID
+        TxnKind.ATM -> t.type == TransactionType.ATM_WITHDRAWAL
+        TxnKind.INCOME -> t.type == TransactionType.TRANSFER_IN
+        TxnKind.REFUNDS -> t.type == TransactionType.REFUND || t.type == TransactionType.REVERSAL
+        TxnKind.DECLINED -> t.status == TransactionStatus.DECLINED
+    }
+
     fun onQuery(text: String) {
         query.value = text
     }
+
+    fun onKind(k: TxnKind) {
+        kind.value = k
+    }
+
+    /** Swipe left: stop counting / count again. */
+    fun toggleExcluded(item: TransactionItem) = viewModelScope.launch { transactions.setExcluded(item.id, !item.excluded) }
 
     /** Writes all transactions to [uri]; reports the row count or null on failure. */
     fun export(uri: Uri, format: ExportFormat, onResult: (Int?) -> Unit) = viewModelScope.launch {
@@ -135,6 +220,7 @@ fun TransactionsScreen(
     onOpenReview: () -> Unit,
     onOpenTransaction: (Long) -> Unit = {},
     onAddTransaction: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     vm: TransactionsViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -175,7 +261,23 @@ fun TransactionsScreen(
     }
 
     Column(Modifier.fillMaxSize().testTag("screen_transactions")) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (state.filtered) {
+            // Opened from a tap (card, category, day): title + what this selection adds up to.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back)) }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(state.title ?: stringResource(R.string.tab_transactions), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    Text(
+                        stringResource(R.string.list_summary, money(state.totalMinor), state.count),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = if (state.filtered) 0.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = state.query,
                 onValueChange = vm::onQuery,
@@ -211,7 +313,20 @@ fun TransactionsScreen(
                 }
             }
         }
-        if (state.pendingReview > 0) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 10.dp),
+        ) {
+            items(TxnKind.entries.toList()) { k ->
+                FilterChip(
+                    selected = state.kind == k,
+                    onClick = { vm.onKind(k) },
+                    label = { Text(stringResource(kindLabel(k))) },
+                )
+            }
+        }
+        if (state.pendingReview > 0 && !state.filtered) {
             ReviewBanner(state.pendingReview, onOpenReview, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
         }
         Spacer(Modifier.height(8.dp))
@@ -237,11 +352,73 @@ fun TransactionsScreen(
                     )
                 }
                 items(group.items, key = { it.id }) { item ->
-                    TransactionRow(item, money, dates, Modifier.clickable { onOpenTransaction(item.id) })
+                    SwipeableRow(
+                        item = item,
+                        onEdit = { onOpenTransaction(item.id) },
+                        onToggleExcluded = { vm.toggleExcluded(item) },
+                    ) {
+                        TransactionRow(
+                            item, money, dates,
+                            Modifier.background(MaterialTheme.colorScheme.background).clickable { onOpenTransaction(item.id) },
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun kindLabel(k: TxnKind): Int = when (k) {
+    TxnKind.ALL -> R.string.kind_all
+    TxnKind.SPENDING -> R.string.kind_spending
+    TxnKind.INSTAPAY -> R.string.instapay
+    TxnKind.ATM -> R.string.type_atm
+    TxnKind.INCOME -> R.string.kind_income
+    TxnKind.REFUNDS -> R.string.kind_refunds
+    TxnKind.DECLINED -> R.string.status_declined
+}
+
+/**
+ * Swipe right (towards the end) to edit, swipe left to stop counting / count again.
+ * The row springs back after the action; nothing is deleted by a swipe.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableRow(item: TransactionItem, onEdit: () -> Unit, onToggleExcluded: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> onEdit()
+                SwipeToDismissBoxValue.EndToStart -> onToggleExcluded()
+                SwipeToDismissBoxValue.Settled -> Unit
+            }
+            false
+        },
+    )
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val bg = if (toEnd) MaterialTheme.colorScheme.primary else LocalStatusColors.current.warning
+            Row(
+                Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium).background(bg.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (toEnd) Arrangement.Start else Arrangement.End,
+            ) {
+                Icon(
+                    if (toEnd) Icons.Rounded.Edit else if (item.excluded) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                    contentDescription = null,
+                    tint = bg,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(if (toEnd) R.string.swipe_edit else if (item.excluded) R.string.swipe_count else R.string.swipe_exclude),
+                    color = bg,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        },
+    ) { content() }
 }
 
 @Composable

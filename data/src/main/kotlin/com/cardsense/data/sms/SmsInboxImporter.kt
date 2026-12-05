@@ -23,11 +23,13 @@ class SmsInboxImporter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val ingestor: SmsIngestor,
     private val clock: Clock,
+    private val dedup: com.cardsense.data.repo.CardDeduplicator,
 ) {
     data class Summary(val scanned: Int, val added: Int, val needsReview: Int, val duplicates: Int)
 
+    /** [days] back from now; up to 10 years. */
     suspend fun import(days: Long = 90): Summary = withContext(Dispatchers.IO) {
-        val cutoff = clock.instant().minus(Duration.ofDays(days)).toEpochMilli()
+        val cutoff = clock.instant().minus(Duration.ofDays(days.coerceIn(1, 3650))).toEpochMilli()
         var scanned = 0
         var added = 0
         var review = 0
@@ -54,6 +56,7 @@ class SmsInboxImporter @Inject constructor(
                 }
             }
         }
+        runCatching { dedup.mergeDuplicates() }
         Summary(scanned, added, review, duplicates)
     }
 }

@@ -35,6 +35,12 @@ import com.cardsense.app.ui.cards.CardsScreen
 import com.cardsense.app.ui.home.HomeScreen
 import com.cardsense.app.ui.review.ReviewScreen
 import com.cardsense.app.ui.settings.SettingsScreen
+import android.net.Uri
+import com.cardsense.app.ui.budgets.BudgetsScreen
+import com.cardsense.app.ui.cards.CardDetailScreen
+import com.cardsense.app.ui.cards.CardDetailViewModel
+import com.cardsense.app.ui.transactions.ListQuery
+import com.cardsense.app.ui.transactions.TxnListArgs
 import com.cardsense.app.ui.transactions.TransactionEditScreen
 import com.cardsense.app.ui.transactions.TransactionEditViewModel
 import com.cardsense.app.ui.transactions.TransactionsScreen
@@ -48,8 +54,21 @@ enum class TopLevel(val route: String, @StringRes val label: Int, val icon: Imag
 }
 
 private const val REVIEW_ROUTE = "review"
+private const val BUDGETS_ROUTE = "budgets"
 private const val TXN_ROUTE = "txn/{${TransactionEditViewModel.ARG_ID}}"
 private fun txnRoute(id: Long) = "txn/$id"
+private const val CARD_ROUTE = "card/{${CardDetailViewModel.ARG_ID}}"
+private fun cardRoute(id: Long) = "card/$id"
+private const val LIST_ROUTE = "list?${TxnListArgs.CARD}={${TxnListArgs.CARD}}&${TxnListArgs.CATEGORY}={${TxnListArgs.CATEGORY}}" +
+    "&${TxnListArgs.FROM_DAY}={${TxnListArgs.FROM_DAY}}&${TxnListArgs.TO_DAY}={${TxnListArgs.TO_DAY}}&${TxnListArgs.TITLE}={${TxnListArgs.TITLE}}"
+
+private fun listRoute(q: ListQuery): String = buildString {
+    append("list?${TxnListArgs.CARD}=").append(q.cardId ?: -1)
+    q.categoryId?.let { append("&${TxnListArgs.CATEGORY}=").append(Uri.encode(it)) }
+    append("&${TxnListArgs.FROM_DAY}=").append(q.fromDay ?: -1)
+    append("&${TxnListArgs.TO_DAY}=").append(q.toDay ?: -1)
+    q.title?.let { append("&${TxnListArgs.TITLE}=").append(Uri.encode(it)) }
+}
 
 @Composable
 fun CardSenseRoot() {
@@ -80,6 +99,9 @@ fun CardSenseRoot() {
                     onOpenReview = { nav.navigate(REVIEW_ROUTE) },
                     onOpenCards = { nav.navigateTopLevel(TopLevel.CARDS.route) },
                     onOpenTransaction = { nav.navigate(txnRoute(it)) },
+                    onOpenCard = { nav.navigate(cardRoute(it)) },
+                    onOpenList = { nav.navigate(listRoute(it)) },
+                    onOpenBudgets = { nav.navigate(BUDGETS_ROUTE) },
                 )
             }
             composable(TopLevel.TRANSACTIONS.route) {
@@ -89,14 +111,51 @@ fun CardSenseRoot() {
                     onAddTransaction = { nav.navigate(txnRoute(0)) },
                 )
             }
-            composable(TopLevel.ANALYTICS.route) { AnalyticsScreen() }
-            composable(TopLevel.CARDS.route) { CardsScreen() }
-            composable(TopLevel.SETTINGS.route) { SettingsScreen() }
+            composable(TopLevel.ANALYTICS.route) {
+                AnalyticsScreen(
+                    onOpenCard = { nav.navigate(cardRoute(it)) },
+                    onOpenList = { nav.navigate(listRoute(it)) },
+                    onOpenTransaction = { nav.navigate(txnRoute(it)) },
+                )
+            }
+            composable(TopLevel.CARDS.route) { CardsScreen(onOpenCard = { nav.navigate(cardRoute(it)) }) }
+            composable(TopLevel.SETTINGS.route) { SettingsScreen(onOpenBudgets = { nav.navigate(BUDGETS_ROUTE) }) }
+            composable(BUDGETS_ROUTE) { BudgetsScreen(onBack = { nav.popBackStack() }) }
             composable(REVIEW_ROUTE) { ReviewScreen(onBack = { nav.popBackStack() }) }
             composable(
                 TXN_ROUTE,
                 arguments = listOf(navArgument(TransactionEditViewModel.ARG_ID) { type = NavType.LongType }),
             ) { TransactionEditScreen(onDone = { nav.popBackStack() }) }
+            composable(
+                CARD_ROUTE,
+                arguments = listOf(navArgument(CardDetailViewModel.ARG_ID) { type = NavType.LongType }),
+            ) {
+                CardDetailScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenTransaction = { nav.navigate(txnRoute(it)) },
+                    onOpenDay = { cardId, day ->
+                        nav.navigate(listRoute(ListQuery(cardId = cardId, fromDay = day.toEpochDay(), toDay = day.toEpochDay())))
+                    },
+                    onOpenAll = { cardId -> nav.navigate(listRoute(ListQuery(cardId = cardId))) },
+                )
+            }
+            composable(
+                LIST_ROUTE,
+                arguments = listOf(
+                    navArgument(TxnListArgs.CARD) { type = NavType.LongType; defaultValue = -1L },
+                    navArgument(TxnListArgs.CATEGORY) { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument(TxnListArgs.FROM_DAY) { type = NavType.LongType; defaultValue = -1L },
+                    navArgument(TxnListArgs.TO_DAY) { type = NavType.LongType; defaultValue = -1L },
+                    navArgument(TxnListArgs.TITLE) { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
+            ) {
+                TransactionsScreen(
+                    onOpenReview = { nav.navigate(REVIEW_ROUTE) },
+                    onOpenTransaction = { nav.navigate(txnRoute(it)) },
+                    onAddTransaction = { nav.navigate(txnRoute(0)) },
+                    onBack = { nav.popBackStack() },
+                )
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SendToMobile
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -94,7 +95,36 @@ fun categoryIcon(categoryId: String?): ImageVector = when (categoryId) {
     "atm" -> Icons.Rounded.LocalAtm
     "transfers" -> Icons.Rounded.SwapHoriz
     "instapay" -> Icons.Rounded.SendToMobile
+    "income" -> Icons.Rounded.Payments
     else -> Icons.Rounded.Category
+}
+
+/** The category's own colour (same values as the seeded categories), used on rows, chips and charts. */
+fun categoryColor(categoryId: String?): androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(
+    when (categoryId) {
+        "groceries" -> 0xFF2BD99F
+        "restaurants" -> 0xFFFF8A4C
+        "shopping" -> 0xFFB57BFF
+        "transportation" -> 0xFF4CC3FF
+        "fuel" -> 0xFFFFC542
+        "utilities" -> 0xFF7A8CA8
+        "healthcare" -> 0xFFFF5A6E
+        "entertainment" -> 0xFFFF6FD8
+        "online_shopping" -> 0xFF2F7BFF
+        "travel" -> 0xFF22D3EE
+        "atm" -> 0xFF9BA7BB
+        "transfers" -> 0xFF8FA8FF
+        "instapay" -> 0xFF7C5CFF
+        "income" -> 0xFF2BD99F
+        else -> 0xFF5C6B84
+    }
+)
+
+/** "YOUSSEF A**** B****" -> "YA"; "كارفور المعادي" -> "كا". Null when the text has no letters. */
+fun initialsOf(name: String): String? {
+    val words = name.split(' ', '-', '_').map { w -> w.filter { it.isLetter() } }.filter { it.isNotEmpty() }
+    if (words.isEmpty()) return null
+    return words.take(2).joinToString("") { it.first().uppercase() }
 }
 
 tailrec fun Context.findActivity(): Activity? = when (this) {
