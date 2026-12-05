@@ -177,4 +177,104 @@ class SmsParserTest {
     @Test fun `received InstaPay money is not spending`() {
         assertEquals(ParseOutcome.Reason.INCOMING_CREDIT, ignored("You have received EGP 300 via InstaPay to account **7788"))
     }
+
+    // ---- BM credit card payment ----
+
+    @Test fun `BM credit card payment is an own transfer that never counts`() {
+        // Real format from the user (Dec 2026); digits and balance redacted.
+        val p = parsed("Deposit of EGP 57960.83 was made to BM credit card ending ****5678 at BM-Online on 01/12/2026.Your current balance is EGP 111111.11.To view transactions, visit bnkmsr.com/online.")
+        assertEquals("bm.cc.payment.en", p.templateId)
+        assertEquals(5_796_083L, p.amount.minor)
+        assertEquals("EGP", p.amount.currency)
+        assertEquals("5678", p.last4?.value)
+        assertEquals("BM-Online", p.merchant)
+        assertEquals(java.time.LocalDate.of(2026, 12, 1), p.date)
+        assertEquals(TransactionType.TRANSFER_OWN, p.type)
+        assertTrue(p.sourceOwned)
+        assertTrue(p.confidence >= SmsParser.REVIEW_THRESHOLD)
+        assertEquals(0L, com.cardsense.core.calc.SpendingRules.contributionMinor(asTxn(p)))
+    }
+
+    private fun asTxn(p: ParsedSms) = com.cardsense.core.model.Transaction(
+        id = 1, cardId = 1, amount = p.amount, amountBaseMinor = p.amount.minor, merchantRaw = p.merchant.orEmpty(),
+        merchantDisplay = p.merchant.orEmpty(), categoryId = null, type = p.type, status = p.status,
+        occurredAt = java.time.Instant.EPOCH, source = com.cardsense.core.model.TransactionSource.SMS, confidence = p.confidence,
+        reviewed = false, excluded = false, note = null, linkedTxnId = null,
+    )
+
+    @Test fun `association contribution notice (money in, no amount) is ignored`() {
+        // Real message from the user (Dec 2026). Income with no amount in the text: never spending.
+        listOf(
+            "تم إضافة مساهمة اتصال الجمعية لحساب سيادتكم بتاريخ اليوم.",
+            "تم إضافة مساهمة انتقال الجمعية لحساب سيادتكم بتاريخ اليوم.",
+            "تم إضافة المرتب لحساب سيادتكم بتاريخ اليوم.",
+        ).forEach { assertTrue(it, SmsParser(BuiltinTemplates.all).parse(it) is ParseOutcome.Ignored) }
+    }
+
+    // ---- BM decline + statement ----
+
+    @Test fun `BM decline notice - no amount, declined, keeps reason and merchant`() {
+        // Real format from the user (Dec 2026), card digits changed.
+        val p = parsed("Dear BM Customer, transaction decline insufficient fund for BM card ***1234 on WE-Mobile-Post, for more info. join  https://bnkmsr.com/online")
+        assertEquals("bm.card.declined.en", p.templateId)
+        assertEquals(TransactionStatus.DECLINED, p.status)
+        assertEquals(0L, p.amount.minor)
+        assertEquals("1234", p.last4?.value)
+        assertEquals("WE-Mobile-Post", p.merchant)
+        assertEquals("insufficient fund", p.note)
+        assertEquals(0L, com.cardsense.core.calc.SpendingRules.contributionMinor(asTxn(p)))
+    }
+
+    @Test fun `card payment template is flagged as a card payment`() {
+        assertTrue(parsed("Deposit of EGP 100.00 was made to BM credit card ending ****5678 at BM-Online on 01/12/2026.Your current balance is EGP 1.00.").cardPayment)
+    }
+
+    @Test fun `BM statement notice is read by the statement parser, not as a transaction`() {
+        val sms = "Dear customer, your card ****5678 statement is issued with total EGP 77960.83, minimum due is EGP 7484.16, due before 26/12/2026. For more info, https://bnkmsr.com/online or call 19888"
+        val st = StatementParser.parse(sms)!!
+        assertEquals("banque_misr", st.bankId)
+        assertEquals("5678", st.last4.value)
+        assertEquals(7_796_083L, st.total.minor)
+        assertEquals(748_416L, st.minimumDue.minor)
+        assertEquals(java.time.LocalDate.of(2026, 12, 26), st.dueDate)
+        assertTrue(SmsParser(BuiltinTemplates.all).parse(sms) is ParseOutcome.Ignored)
+        assertEquals(null, StatementParser.parse(bmCardDebit))
+    }
+
+    // ---- BM ATM withdrawal + reversal ----
+
+    private val bmAtm = "Thanks for using BM Card ***1234 now debited by 8000.00 EGP on 01234567 BM DOWNTOWN TANTA BR 1 on 30/10/2026, available now EGP 11111.11.For more info bnkmsr.com/online"
+    private val bmReversal = "Your Transaction of 8000.00 EGP with Card ***1234 On 30/10/2026 on 01234567 has been reversed,for more info.call 19888."
+
+    @Test fun `BM ATM withdrawal`() {
+        val p = parsed(bmAtm)
+        assertEquals("bm.card.atm.en", p.templateId)
+        assertEquals(TransactionType.ATM_WITHDRAWAL, p.type)
+        assertEquals(800_000L, p.amount.minor)
+        assertEquals("1234", p.last4?.value)
+        assertEquals("01234567 BM DOWNTOWN TANTA BR 1", p.merchant)
+        assertEquals(java.time.LocalDate.of(2026, 10, 30), p.date)
+    }
+
+    @Test fun `BM reversal - timed on arrival, not on the original date`() {
+        val p = parsed(bmReversal)
+        assertEquals("bm.card.reversal.en", p.templateId)
+        assertEquals(TransactionType.REVERSAL, p.type)
+        assertEquals(800_000L, p.amount.minor)
+        assertEquals("1234", p.last4?.value)
+        assertEquals("01234567", p.merchant)
+        assertEquals(null, p.date)
+    }
+
+    @Test fun `income notices`() {
+        val salary = IncomeParser.parse("تم إضافة المرتب لحساب سيادتكم بتاريخ اليوم.")!!
+        assertTrue(salary.isSalary)
+        assertEquals("المرتب", salary.label)
+        val transport = IncomeParser.parse("تم إضافة مساهمة انتقال الجمعية لحساب سيادتكم بتاريخ اليوم.")!!
+        val call = IncomeParser.parse("تم إضافة مساهمة اتصال الجمعية لحساب سيادتكم بتاريخ اليوم.")!!
+        assertTrue(!transport.isSalary && !call.isSalary)
+        assertTrue(transport.key != call.key && transport.key != salary.key)
+        assertEquals(null, IncomeParser.parse(bmCardDebit))
+        assertEquals(null, IncomeParser.parse("تم اضافة مبلغ 500 جم لحساب سيادتكم"))
+    }
 }

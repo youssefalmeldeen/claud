@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.cardsense.core.model.AccountKind
 import com.cardsense.core.model.Bank
@@ -16,6 +17,11 @@ import com.cardsense.core.model.Category
 import com.cardsense.core.model.Last4
 import com.cardsense.core.model.ThemeMode
 import com.cardsense.core.model.Transaction
+import com.cardsense.core.model.TransactionSource
+import com.cardsense.core.model.TransactionStatus
+import com.cardsense.core.model.TransactionType
+import com.cardsense.core.model.RawSmsStatus
+import com.cardsense.core.parse.Merchants
 import com.cardsense.core.time.Period
 import com.cardsense.data.db.BankDao
 import com.cardsense.data.db.BudgetDao
@@ -23,7 +29,15 @@ import com.cardsense.data.db.BudgetEntity
 import com.cardsense.data.db.CardDao
 import com.cardsense.data.db.CardEntity
 import com.cardsense.data.db.CategoryDao
+import com.cardsense.data.db.CardSenseDatabase
+import com.cardsense.data.db.MerchantRuleEntity
 import com.cardsense.data.db.TransactionDao
+import com.cardsense.data.db.TransactionEntity
+import com.cardsense.data.sms.TransactionLinker
+import androidx.room.withTransaction
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
 import com.cardsense.data.db.toDomain
 import com.cardsense.data.sms.ReviewPolicy
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +72,12 @@ class CardRepository @Inject constructor(
         throw DuplicateCardException()
     }
 
+    suspend fun updateCard(card: Card, nickname: String, colorArgb: Long) {
+        cardDao.update(
+            CardEntity(card.id, card.bankId, card.last4.value, nickname.trim().ifEmpty { card.nickname }, colorArgb, card.active, card.isDemo, card.kind, autoAdded = false)
+        )
+    }
+
     suspend fun deleteCard(card: Card) {
         cardDao.delete(
             CardEntity(card.id, card.bankId, card.last4.value, card.nickname, card.colorArgb, card.active, card.isDemo, card.kind, card.autoAdded)
@@ -65,8 +85,30 @@ class CardRepository @Inject constructor(
     }
 }
 
+/** Everything the transaction editor can change. Amounts are unsigned minor units. */
+data class TransactionEdit(
+    val amountMinor: Long,
+    val currency: String,
+    /** EGP value; null for a foreign amount whose EGP value is unknown. */
+    val amountBaseMinor: Long?,
+    val merchant: String,
+    val categoryId: String?,
+    val type: TransactionType,
+    val cardId: Long?,
+    val occurredAt: Instant,
+    val note: String?,
+    val excluded: Boolean,
+    /** Learn this category for the merchant and apply it to its other transactions. */
+    val rememberCategory: Boolean,
+)
+
 @Singleton
-class TransactionRepository @Inject constructor(private val dao: TransactionDao) {
+class TransactionRepository @Inject constructor(
+    private val dao: TransactionDao,
+    private val db: CardSenseDatabase,
+) {
+    private val linker = TransactionLinker(db)
+
     fun observeBetween(period: Period): Flow<List<Transaction>> =
         dao.observeBetween(period.start.toEpochMilli(), period.endExclusive.toEpochMilli())
             .map { list -> list.map { it.toDomain() } }
@@ -75,6 +117,98 @@ class TransactionRepository @Inject constructor(private val dao: TransactionDao)
         dao.observeRecent(limit).map { list -> list.map { it.toDomain() } }
 
     fun observePendingCount(): Flow<Int> = dao.observePendingCount()
+
+    fun observe(id: Long): Flow<Transaction?> = dao.observeById(id).map { it?.toDomain() }
+
+    suspend fun get(id: Long): Transaction? = dao.get(id)?.toDomain()
+
+    /** The purchase a refund points at, or the refunds/reversals pointing at a purchase. */
+    suspend fun related(id: Long): List<Transaction> {
+        val t = dao.get(id) ?: return emptyList()
+        val parent = t.linkedTxnId?.let { dao.get(it) }
+        return listOfNotNull(parent?.toDomain()) + dao.linkedTo(id).map { it.toDomain() }
+    }
+
+    suspend fun all(): List<Transaction> = dao.allBetween(0, Long.MAX_VALUE).map { it.toDomain() }
+
+    suspend fun allBetween(period: Period): List<Transaction> =
+        dao.allBetween(period.start.toEpochMilli(), period.endExclusive.toEpochMilli()).map { it.toDomain() }
+
+    /** Saves an edit, or creates a manual transaction when [id] is null. Returns the id. */
+    suspend fun save(id: Long?, edit: TransactionEdit): Long = db.withTransaction {
+        val merchant = edit.merchant.trim().ifEmpty { "—" }
+        val savedId = if (id == null) {
+            dao.insert(
+                TransactionEntity(
+                    cardId = edit.cardId,
+                    rawSmsId = null,
+                    amountMinor = edit.amountMinor,
+                    currency = edit.currency,
+                    amountBaseMinor = edit.amountBaseMinor,
+                    merchantRaw = merchant,
+                    merchantDisplay = merchant,
+                    categoryId = edit.categoryId,
+                    type = edit.type,
+                    status = TransactionStatus.SUCCESS,
+                    occurredAt = edit.occurredAt.toEpochMilli(),
+                    source = TransactionSource.MANUAL,
+                    confidence = 1f,
+                    reviewed = true,
+                    excluded = edit.excluded,
+                    note = edit.note?.trim()?.ifEmpty { null },
+                    linkedTxnId = null,
+                    dedupeKey = "manual:" + UUID.randomUUID(),
+                )
+            )
+        } else {
+            linker.unlink(id)
+            val current = dao.get(id) ?: return@withTransaction id
+            dao.update(
+                current.copy(
+                    cardId = edit.cardId,
+                    amountMinor = edit.amountMinor,
+                    currency = edit.currency,
+                    amountBaseMinor = edit.amountBaseMinor,
+                    merchantDisplay = merchant,
+                    merchantRaw = if (current.source == TransactionSource.MANUAL) merchant else current.merchantRaw,
+                    categoryId = edit.categoryId,
+                    type = edit.type,
+                    // Editing confirms it: a pending item now counts; a REVERSED purchase stays reversed.
+                    status = if (current.status == TransactionStatus.PENDING_REVIEW) TransactionStatus.SUCCESS else current.status,
+                    occurredAt = edit.occurredAt.toEpochMilli(),
+                    reviewed = true,
+                    excluded = edit.excluded,
+                    note = edit.note?.trim()?.ifEmpty { null },
+                )
+            )
+            current.rawSmsId?.let { db.rawSmsDao().clearBody(it, RawSmsStatus.PARSED.name) }
+            id
+        }
+        if (edit.type == TransactionType.REFUND || edit.type == TransactionType.REVERSAL) linker.link(savedId)
+        if (edit.rememberCategory && edit.categoryId != null) {
+            val raw = dao.get(savedId)?.merchantRaw ?: merchant
+            learnCategory(raw, edit.categoryId)
+        }
+        savedId
+    }
+
+    suspend fun delete(id: Long) = db.withTransaction {
+        linker.unlink(id)
+        linker.detachChildren(id)
+        dao.delete(id)
+    }
+
+    /** Stores a user rule for [merchantRaw] and recategorizes that merchant's existing transactions. */
+    private suspend fun learnCategory(merchantRaw: String, categoryId: String) {
+        val key = Merchants.key(merchantRaw)
+        if (key.isEmpty()) return
+        val existing = db.merchantRuleDao().find(key)
+        db.merchantRuleDao().upsert(
+            MerchantRuleEntity(id = existing?.id ?: 0, pattern = key, categoryId = categoryId, createdFrom = "user", hits = (existing?.hits ?: 0) + 1)
+        )
+        val ids = dao.merchantIndex().filter { Merchants.key(it.merchantRaw) == key }.map { it.id }
+        ids.chunked(500).forEach { dao.setCategory(it, categoryId) }
+    }
 }
 
 @Singleton
@@ -100,6 +234,8 @@ class BudgetRepository @Inject constructor(private val dao: BudgetDao) {
     }
 }
 
+data class CycleSettings(val monthStartDay: Int, val salaryDates: List<LocalDate>)
+
 /** Non-sensitive preferences only (no amounts, no SMS text). */
 @Singleton
 class SettingsRepository @Inject constructor(private val store: DataStore<Preferences>) : ReviewPolicy {
@@ -113,6 +249,27 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
     val notifyBudget: Flow<Boolean> = store.data.map { it[NOTIFY_BUDGET] ?: true }
 
     override suspend fun autoRecord(): Boolean = autoRecord.first()
+
+    /** Pay cycle: the nominal start day and the days a salary actually arrived. */
+    val cycle: Flow<CycleSettings> = store.data.map { prefs ->
+        CycleSettings(
+            monthStartDay = (prefs[MONTH_START] ?: 1).coerceIn(1, 31),
+            salaryDates = prefs[SALARY_DATES].orEmpty().split(',').mapNotNull { it.toLongOrNull()?.let(LocalDate::ofEpochDay) },
+        )
+    }
+
+    suspend fun setMonthStartDay(day: Int) {
+        store.edit { it[MONTH_START] = day.coerceIn(1, 31) }
+    }
+
+    /** Remembers the day a salary arrived (last 24 kept). */
+    suspend fun addSalaryDate(date: LocalDate) {
+        store.edit { prefs ->
+            val days = prefs[SALARY_DATES].orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toMutableSet()
+            days += date.toEpochDay()
+            prefs[SALARY_DATES] = days.sorted().takeLast(24).joinToString(",")
+        }
+    }
 
     suspend fun setThemeMode(mode: ThemeMode) {
         store.edit { it[THEME] = mode.name }
@@ -135,5 +292,7 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         val AUTO_RECORD = booleanPreferencesKey("auto_record")
         val NOTIFY_TXN = booleanPreferencesKey("notify_transactions")
         val NOTIFY_BUDGET = booleanPreferencesKey("notify_budget")
+        val MONTH_START = intPreferencesKey("month_start_day")
+        val SALARY_DATES = stringPreferencesKey("salary_dates")
     }
 }

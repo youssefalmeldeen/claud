@@ -31,6 +31,12 @@ data class ParsedSms(
     val confidence: Float,
     /** Sent through InstaPay / IPN instant transfer. */
     val instaPay: Boolean = false,
+    /** Extra detail from the SMS, e.g. a decline reason ("insufficient fund"). */
+    val note: String? = null,
+    /** A payment towards a credit-card bill (settles the card's statement). */
+    val cardPayment: Boolean = false,
+    /** Learned from a "not spending" decision: record but exclude from totals. */
+    val excluded: Boolean = false,
 )
 
 sealed interface ParseOutcome {
@@ -52,6 +58,12 @@ class SmsParser(templates: List<SmsTemplate>) {
         val text = SmsNormalizer.normalize(body)
         if (OtpFilter.isOtp(text)) return ParseOutcome.Ignored(ParseOutcome.Reason.OTP)
         for (t in ordered) {
+            if (t.ignore) {
+                if (runCatching { t.regex.containsMatchIn(text) }.getOrDefault(false)) {
+                    return ParseOutcome.Ignored(ParseOutcome.Reason.NOT_A_TRANSACTION)
+                }
+                continue
+            }
             val parsed = runCatching { tryTemplate(t, text) }.getOrNull()
             if (parsed != null) return ParseOutcome.Parsed(parsed)
         }
@@ -62,8 +74,13 @@ class SmsParser(templates: List<SmsTemplate>) {
         val m = t.regex.find(text) ?: return null
         fun g(name: String): String? = runCatching { m.groups[name]?.value?.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
 
-        val currency = Currencies.resolve(g("currency") ?: return null) ?: return null
-        val amount = parseAmount(g("amount") ?: return null, currency) ?: return null
+        val amount = if (t.amountOptional && g("amount") == null) {
+            // Some notices (e.g. a declined attempt) carry no amount; it counts 0 either way.
+            Money(0, Currencies.resolve(g("currency") ?: "EGP") ?: "EGP")
+        } else {
+            val currency = Currencies.resolve(g("currency") ?: return null) ?: return null
+            parseAmount(g("amount") ?: return null, currency) ?: return null
+        }
         return ParsedSms(
             bankId = t.bankId,
             amount = amount,
@@ -80,6 +97,9 @@ class SmsParser(templates: List<SmsTemplate>) {
             templateId = t.id,
             confidence = TEMPLATE_CONFIDENCE,
             instaPay = t.instaPay || InstaPay.mentionedIn(text),
+            note = g("note"),
+            cardPayment = t.cardPayment,
+            excluded = t.excluded,
         )
     }
 

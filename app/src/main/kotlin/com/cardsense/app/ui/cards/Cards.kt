@@ -1,5 +1,7 @@
 package com.cardsense.app.ui.cards
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -129,7 +131,9 @@ class CardsViewModel @Inject constructor(
 
     fun delete(card: Card) = viewModelScope.launch { repo.deleteCard(card) }
 
-    private companion object {
+    fun rename(card: Card, nickname: String, colorArgb: Long) = viewModelScope.launch { repo.updateCard(card, nickname, colorArgb) }
+
+    companion object {
         val CARD_COLORS = listOf(0xFF2F7BFF, 0xFF22D3EE, 0xFFB57BFF, 0xFF2BD99F, 0xFFFF8A4C, 0xFFFFC542)
     }
 }
@@ -142,6 +146,7 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
     val arabic = isArabic()
     var adding by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Card?>(null) }
+    var editing by remember { mutableStateOf<Card?>(null) }
 
     Scaffold(
         modifier = Modifier.testTag("screen_cards"),
@@ -165,7 +170,7 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
             items(state.cards, key = { it.card.id }) { item ->
                 val total = state.cards.sumOf { maxOf(it.monthMinor, 0L) }
                 val share = if (total > 0) maxOf(item.monthMinor, 0L).toFloat() / total else 0f
-                Box {
+                Box(Modifier.clickable { editing = item.card }) {
                     CardVisual(
                         nickname = item.card.nickname,
                         subtitle = listOfNotNull(
@@ -197,6 +202,10 @@ fun CardsScreen(vm: CardsViewModel = hiltViewModel()) {
             onDismiss = { adding = false },
             onSave = { bankId, last4, nickname -> vm.addCard(bankId, last4, nickname) { adding = false } },
         )
+    }
+
+    editing?.let { card ->
+        EditCardDialog(card, onDismiss = { editing = null }) { name, color -> vm.rename(card, name, color); editing = null }
     }
 
     toDelete?.let { card ->
@@ -274,6 +283,42 @@ private fun AddCardDialog(
                 Text(stringResource(R.string.save))
             }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun EditCardDialog(card: Card, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
+    var name by remember { mutableStateOf(card.nickname) }
+    var color by remember { mutableStateOf(card.colorArgb) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.card_edit_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(30) },
+                    label = { Text(stringResource(R.string.card_nickname)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CardsViewModel.CARD_COLORS.forEach { c ->
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(c))
+                                .border(if (c == color) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                .clickable { color = c },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(name, color) }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

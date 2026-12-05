@@ -47,6 +47,8 @@ class SmsInboxImporter @Inject constructor(
                 scanned++
                 when (val r = ingestor.ingest(c.getString(addressCol), body, Instant.ofEpochMilli(c.getLong(dateCol)), TransactionSource.IMPORT)) {
                     is IngestResult.Added -> if (r.needsReview) review++ else added++
+                    is IngestResult.Income -> if (r.needsAmount) review++ else added++
+                    is IngestResult.Statement -> added++
                     IngestResult.Duplicate -> duplicates++
                     is IngestResult.Ignored -> Unit
                 }

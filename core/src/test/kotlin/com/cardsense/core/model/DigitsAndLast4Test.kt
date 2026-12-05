@@ -34,3 +34,13 @@ class DigitsAndLast4Test {
         assertNull(Last4.parseOrNull("123"))
     }
 }
+
+class MerchantsKeyTest {
+    @org.junit.Test fun `keys ignore case, punctuation and Arabic letter forms`() {
+        org.junit.Assert.assertEquals("amazon eg", com.cardsense.core.parse.Merchants.key(" AMAZON.EG  "))
+        org.junit.Assert.assertEquals(
+            com.cardsense.core.parse.Merchants.key("أسواق"),
+            com.cardsense.core.parse.Merchants.key("اسواق"),
+        )
+    }
+}

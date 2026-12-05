@@ -63,6 +63,36 @@ interface TransactionDao {
     @Query("SELECT id FROM transactions WHERE status = 'PENDING_REVIEW'")
     suspend fun pendingIds(): List<Long>
 
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    fun observeById(id: Long): Flow<TransactionEntity?>
+
+    @Query("SELECT linkedTxnId FROM transactions WHERE linkedTxnId IS NOT NULL")
+    suspend fun linkedIds(): List<Long>
+
+    /** Refunds/reversals pointing at [originalId]. */
+    @Query("SELECT * FROM transactions WHERE linkedTxnId = :originalId")
+    suspend fun linkedTo(originalId: Long): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET status = :status WHERE id = :id")
+    suspend fun setStatus(id: Long, status: String)
+
+    @Query("UPDATE transactions SET linkedTxnId = :linkedId WHERE id = :id")
+    suspend fun setLinked(id: Long, linkedId: Long?)
+
+    /** Applies a learned category to every transaction from the same merchant. */
+    @Query("UPDATE transactions SET categoryId = :categoryId WHERE id IN (:ids)")
+    suspend fun setCategory(ids: List<Long>, categoryId: String)
+
+    @Query("SELECT id, merchantRaw FROM transactions")
+    suspend fun merchantIndex(): List<MerchantRow>
+
+    /** Income entries of one source still waiting for an amount. */
+    @Query("SELECT * FROM transactions WHERE categoryId = 'income' AND amountMinor = 0 AND merchantRaw = :label")
+    suspend fun incomeWithoutAmount(label: String): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE occurredAt >= :startMillis AND occurredAt < :endMillis ORDER BY occurredAt DESC")
+    suspend fun allBetween(startMillis: Long, endMillis: Long): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions ORDER BY occurredAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TransactionEntity>>
 
@@ -103,6 +133,8 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE source = 'DEMO'")
     suspend fun deleteDemo(): Int
 }
+
+data class MerchantRow(val id: Long, val merchantRaw: String)
 
 /** A transaction waiting for review, with the SMS it came from (if kept). */
 data class PendingTransactionRow(
@@ -149,6 +181,59 @@ interface ParseTemplateDao {
 
     @Insert
     suspend fun insert(template: ParseTemplateEntity): Long
+
+    /** Formats learned from Review decisions. */
+    @Query("SELECT * FROM parse_templates WHERE source = 'user' AND enabled = 1 ORDER BY id DESC")
+    suspend fun learned(): List<ParseTemplateEntity>
+
+    @Query("SELECT COUNT(*) FROM parse_templates WHERE source = 'user'")
+    fun observeLearnedCount(): Flow<Int>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM parse_templates WHERE source = 'user' AND regex = :regex)")
+    suspend fun existsLearned(regex: String): Boolean
+
+    @Query("DELETE FROM parse_templates WHERE source = 'user'")
+    suspend fun clearLearned()
+}
+
+@Dao
+interface StatementDao {
+    @Query("SELECT * FROM card_statements WHERE cardId = :cardId AND dueEpochDay = :dueEpochDay LIMIT 1")
+    suspend fun find(cardId: Long, dueEpochDay: Long): CardStatementEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(s: CardStatementEntity): Long
+
+    @Update
+    suspend fun update(s: CardStatementEntity)
+
+    @Query("SELECT * FROM card_statements WHERE id = :id")
+    suspend fun get(id: Long): CardStatementEntity?
+
+    /** Most recent statement of a card that is not fully paid. */
+    @Query("SELECT * FROM card_statements WHERE cardId = :cardId AND paidMinor < totalMinor ORDER BY dueEpochDay DESC LIMIT 1")
+    suspend fun latestOpen(cardId: Long): CardStatementEntity?
+
+    @Query("SELECT * FROM card_statements WHERE paidMinor < totalMinor AND dueEpochDay >= :fromEpochDay ORDER BY dueEpochDay")
+    fun observeOpen(fromEpochDay: Long): Flow<List<CardStatementEntity>>
+
+    @Query("SELECT * FROM card_statements WHERE paidMinor < totalMinor AND dueEpochDay >= :fromEpochDay ORDER BY dueEpochDay")
+    suspend fun open(fromEpochDay: Long): List<CardStatementEntity>
+}
+
+@Dao
+interface IncomeSourceDao {
+    @Query("SELECT * FROM income_sources WHERE `key` = :key")
+    suspend fun get(key: String): IncomeSourceEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(s: IncomeSourceEntity): Long
+
+    @Query("UPDATE income_sources SET amountMinor = :amountMinor WHERE `key` = :key")
+    suspend fun setAmount(key: String, amountMinor: Long)
+
+    @Query("SELECT * FROM income_sources ORDER BY isSalary DESC, label")
+    fun observeAll(): Flow<List<IncomeSourceEntity>>
 }
 
 @Dao
@@ -175,4 +260,10 @@ interface MerchantRuleDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rule: MerchantRuleEntity): Long
+
+    @Query("SELECT COUNT(*) FROM merchant_rules WHERE createdFrom = 'user'")
+    fun observeUserRuleCount(): Flow<Int>
+
+    @Query("DELETE FROM merchant_rules WHERE createdFrom = 'user'")
+    suspend fun clearUserRules()
 }

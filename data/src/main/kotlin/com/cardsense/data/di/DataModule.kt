@@ -9,6 +9,13 @@ import androidx.room.Room
 import com.cardsense.core.parse.BuiltinTemplates
 import com.cardsense.core.parse.SmsParser
 import com.cardsense.core.time.PeriodCalculator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicReference
 import com.cardsense.data.db.AlertStateDao
 import com.cardsense.data.db.BankDao
 import com.cardsense.data.db.BudgetDao
@@ -16,6 +23,9 @@ import com.cardsense.data.db.CardDao
 import com.cardsense.data.db.CardSenseDatabase
 import com.cardsense.data.db.MIGRATION_1_2
 import com.cardsense.data.db.MIGRATION_2_3
+import com.cardsense.data.db.MIGRATION_3_4
+import com.cardsense.data.db.StatementDao
+import com.cardsense.data.db.IncomeSourceDao
 import com.cardsense.data.db.CategoryDao
 import com.cardsense.data.db.MerchantRuleDao
 import com.cardsense.data.db.ParseTemplateDao
@@ -45,7 +55,7 @@ object DataModule {
         return Room.databaseBuilder(context, CardSenseDatabase::class.java, CardSenseDatabase.NAME)
             .openHelperFactory(SupportOpenHelperFactory(keys.passphrase()))
             .addCallback(SeedCallback)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
 
@@ -74,7 +84,20 @@ object DataModule {
     @Provides
     fun clock(): Clock = Clock.systemUTC()
 
-    /** Defaults for Phase 1; Phase 4 reads week start and month start day from settings. */
+    /** Pay-cycle aware: month start day and salary dates come from settings. */
     @Provides
-    fun periodCalculator(): PeriodCalculator = PeriodCalculator()
+    @Singleton
+    fun periodCalculator(settings: SettingsRepository): PeriodCalculator {
+        // Month start day and salary dates live in DataStore. Read once (a tiny file) so the
+        // first screen already uses the right pay cycle, then keep them current.
+        val state = AtomicReference(runBlocking { settings.cycle.first() })
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { settings.cycle.collect { state.set(it) } }
+        return PeriodCalculator(
+            startDayProvider = { state.get().monthStartDay },
+            salaryDates = { state.get().salaryDates },
+        )
+    }
+
+    @Provides fun statementDao(db: CardSenseDatabase): StatementDao = db.statementDao()
+    @Provides fun incomeSourceDao(db: CardSenseDatabase): IncomeSourceDao = db.incomeSourceDao()
 }

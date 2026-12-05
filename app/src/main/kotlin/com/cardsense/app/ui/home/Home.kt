@@ -1,5 +1,6 @@
 package com.cardsense.app.ui.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -66,10 +67,14 @@ import com.cardsense.core.calc.SpendingRules
 import com.cardsense.core.model.AccountKind
 import com.cardsense.core.model.Bank
 import com.cardsense.core.model.Card
+import com.cardsense.core.model.TransactionStatus
+import com.cardsense.core.model.TransactionType
 import com.cardsense.core.parse.InstaPay
 import com.cardsense.core.time.Period
 import com.cardsense.core.time.PeriodCalculator
+import com.cardsense.data.repo.BillRepository
 import com.cardsense.data.repo.BudgetRepository
+import com.cardsense.data.repo.CardBill
 import com.cardsense.data.repo.CardRepository
 import com.cardsense.data.repo.DemoDataRepository
 import com.cardsense.data.repo.TransactionRepository
@@ -83,6 +88,8 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
+
+data class BillUi(val bill: CardBill, val cardName: String, val colorArgb: Long)
 
 /** One card or account on the dashboard with this month's numbers. */
 data class CardSpend(
@@ -113,6 +120,10 @@ data class HomeUiState(
     val demoActive: Boolean = false,
     val pendingReview: Int = 0,
     val monthStart: LocalDate? = null,
+    val monthEnd: LocalDate? = null,
+    /** Fixed income recorded this pay cycle (salary, allowances). */
+    val incomeMinor: Long = 0,
+    val bills: List<BillUi> = emptyList(),
 ) {
     val remainingMinor: Long? get() = budgetMinor?.minus(monthSpentMinor)
     val progress: Float? get() = budgetMinor?.takeIf { it > 0 }?.let { monthSpentMinor.toFloat() / it }
@@ -124,6 +135,7 @@ class HomeViewModel @Inject constructor(
     cards: CardRepository,
     private val budgets: BudgetRepository,
     private val demo: DemoDataRepository,
+    bills: BillRepository,
     clock: Clock,
     periods: PeriodCalculator,
 ) : ViewModel() {
@@ -180,6 +192,10 @@ class HomeViewModel @Inject constructor(
             recent = recent.map { it.toItem(cardMap) },
             demoActive = demoActive,
             monthStart = dates.firstOrNull(),
+            monthEnd = dates.lastOrNull(),
+            incomeMinor = monthTx.filter {
+                it.categoryId == "income" && it.status == TransactionStatus.SUCCESS && it.type == TransactionType.TRANSFER_IN
+            }.sumOf { it.amountBaseMinor ?: 0L },
         )
     }
 
@@ -187,9 +203,18 @@ class HomeViewModel @Inject constructor(
         base,
         cards.observeBanks(),
         transactions.observePendingCount(),
-    ) { s, banks, pending ->
+        bills.observeOpen(periods.localDate(now)),
+    ) { s, banks, pending, open ->
         val bankMap = banks.associateBy { it.id }
-        s.copy(cards = s.cards.map { it.copy(bank = bankMap[it.card.bankId]) }, pendingReview = pending)
+        val cardMap = s.cards.associateBy { it.card.id }
+        s.copy(
+            cards = s.cards.map { it.copy(bank = bankMap[it.card.bankId]) },
+            pendingReview = pending,
+            bills = open.map { b ->
+                val c = cardMap[b.cardId]?.card
+                BillUi(b, c?.let { "${it.nickname}" } ?: "••", c?.colorArgb ?: 0xFF2F7BFF)
+            },
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun setBudget(minor: Long) = viewModelScope.launch { budgets.setMonthlyOverall(minor, "EGP") }
@@ -202,6 +227,7 @@ fun HomeScreen(
     onSeeAll: () -> Unit,
     onOpenReview: () -> Unit,
     onOpenCards: () -> Unit = {},
+    onOpenTransaction: (Long) -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -265,6 +291,20 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (state.incomeMinor > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column {
+                            Text(stringResource(R.string.home_income), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                            Text(money(state.incomeMinor), style = MaterialTheme.typography.titleSmall, color = Color.White)
+                        }
+                        Column {
+                            val left = state.incomeMinor - state.monthSpentMinor
+                            Text(stringResource(R.string.home_left_from_income), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                            Text(money(left), style = MaterialTheme.typography.titleSmall, color = if (left >= 0) Color.White else Color(0xFFFFB3BD))
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 TextButton(onClick = { editBudget = true }) {
                     Text(
@@ -279,6 +319,17 @@ fun HomeScreen(
         item { AutoTrackingCard() }
         item { NotificationPermissionCard() }
         if (state.pendingReview > 0) item { ReviewBanner(state.pendingReview, onOpenReview) }
+
+        if (state.bills.isNotEmpty()) {
+            item {
+                SectionCard(title = stringResource(R.string.home_card_bills)) {
+                    state.bills.forEachIndexed { i, b ->
+                        if (i > 0) Spacer(Modifier.height(12.dp))
+                        BillRow(b, money(b.bill.remainingMinor, b.bill.currency), money(b.bill.minDueMinor, b.bill.currency), locale)
+                    }
+                }
+            }
+        }
 
         // ---- Your cards ----
         item {
@@ -373,11 +424,43 @@ fun HomeScreen(
                     title = stringResource(R.string.home_recent),
                     action = { TextButton(onClick = onSeeAll) { Text(stringResource(R.string.see_all)) } },
                 ) {
-                    state.recent.forEach { TransactionRow(it, money, dates) }
+                    state.recent.forEach { item -> TransactionRow(item, money, dates, Modifier.clickable { onOpenTransaction(item.id) }) }
                 }
             }
         }
 
         item { Spacer(Modifier.padding(bottom = 8.dp)) }
+    }
+}
+
+@Composable
+private fun BillRow(b: BillUi, remaining: String, minimum: String, locale: java.util.Locale) {
+    val status = LocalStatusColors.current
+    val today = LocalDate.now()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(today, b.bill.dueDate)
+    val dueText = remember(b.bill.dueDate, locale) {
+        DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale).format(b.bill.dueDate)
+    }
+    val urgent = days <= 3
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(b.cardName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(remaining, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            when {
+                days < 0 -> stringResource(R.string.bill_overdue, dueText)
+                days == 0L -> stringResource(R.string.bill_due_today)
+                else -> stringResource(R.string.bill_due_in, days.toInt(), dueText)
+            } + " · " + stringResource(R.string.bill_minimum, minimum),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (urgent) status.critical else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val total = b.bill.totalMinor.coerceAtLeast(1)
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { (b.bill.paidMinor.toFloat() / total).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

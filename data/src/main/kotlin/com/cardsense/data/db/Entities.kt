@@ -167,3 +167,34 @@ data class AlertStateEntity(
     val thresholdPct: Int,
     val firedAt: Long,
 )
+
+/** A credit-card statement notice: what is owed and by when. Payments add to [paidMinor]. */
+@Entity(
+    tableName = "card_statements",
+    foreignKeys = [ForeignKey(CardEntity::class, ["id"], ["cardId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["cardId", "dueEpochDay"], unique = true)],
+)
+data class CardStatementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cardId: Long,
+    val currency: String,
+    val totalMinor: Long,
+    val minDueMinor: Long,
+    /** Due date as LocalDate.toEpochDay(). */
+    val dueEpochDay: Long,
+    val issuedAt: Long,
+    val paidMinor: Long,
+    /** Reminder bits already sent: 1 = 3 days before, 2 = 1 day before, 4 = due today. */
+    val remindedMask: Int,
+)
+
+/** A fixed income the bank announces without an amount ("تم إضافة المرتب لحساب سيادتكم"). */
+@Entity(tableName = "income_sources")
+data class IncomeSourceEntity(
+    /** core IncomeParser key. */
+    @PrimaryKey val key: String,
+    val label: String,
+    /** Set by the user the first time; null until then. */
+    val amountMinor: Long?,
+    val isSalary: Boolean,
+)

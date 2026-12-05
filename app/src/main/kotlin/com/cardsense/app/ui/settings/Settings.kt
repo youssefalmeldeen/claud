@@ -49,6 +49,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.cardsense.app.BuildConfig
 import com.cardsense.app.R
+import com.cardsense.app.ui.common.rememberMoneyFormatter
+import com.cardsense.data.repo.IncomeRepository
+import com.cardsense.data.repo.IncomeSource
+import com.cardsense.data.repo.LearnedFormatsRepository
 import com.cardsense.app.notify.NotificationPermissionCard
 import com.cardsense.app.sms.AutoTrackingCard
 import com.cardsense.app.sms.hasPermission
@@ -56,7 +60,6 @@ import com.cardsense.app.sms.rememberReceiveSmsGranted
 import com.cardsense.app.ui.common.BudgetDialog
 import com.cardsense.app.ui.common.SectionCard
 import com.cardsense.app.ui.common.findActivity
-import com.cardsense.app.ui.common.rememberMoneyFormatter
 import com.cardsense.core.model.ThemeMode
 import com.cardsense.data.repo.BudgetRepository
 import com.cardsense.data.repo.DataWiper
@@ -81,6 +84,9 @@ data class SettingsUiState(
     val autoRecord: Boolean = true,
     val notifyTransactions: Boolean = true,
     val notifyBudget: Boolean = true,
+    val monthStartDay: Int = 1,
+    val incomeSources: List<IncomeSource> = emptyList(),
+    val learnedFormats: Int = 0,
 )
 
 @HiltViewModel
@@ -90,6 +96,8 @@ class SettingsViewModel @Inject constructor(
     private val demo: DemoDataRepository,
     private val wiper: DataWiper,
     private val importer: SmsInboxImporter,
+    private val income: IncomeRepository,
+    private val learned: LearnedFormatsRepository,
 ) : ViewModel() {
 
     val state: StateFlow<SettingsUiState> = combine(
@@ -99,6 +107,9 @@ class SettingsViewModel @Inject constructor(
     ) { theme, budget, demoActive -> SettingsUiState(theme, budget?.limitMinor, demoActive) }
         .combine(combine(settings.autoRecord, settings.notifyTransactions, settings.notifyBudget) { a, t, b -> Triple(a, t, b) }) { s, (a, t, b) ->
             s.copy(autoRecord = a, notifyTransactions = t, notifyBudget = b)
+        }
+        .combine(combine(settings.cycle, income.observeSources(), learned.observeCount()) { c, i, l -> Triple(c, i, l) }) { s, (c, i, l) ->
+            s.copy(monthStartDay = c.monthStartDay, incomeSources = i, learnedFormats = l)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -110,6 +121,9 @@ class SettingsViewModel @Inject constructor(
     fun setNotifyTransactions(on: Boolean) = viewModelScope.launch { settings.setNotifyTransactions(on) }
     fun setNotifyBudget(on: Boolean) = viewModelScope.launch { settings.setNotifyBudget(on) }
     fun setBudget(minor: Long) = viewModelScope.launch { budgets.setMonthlyOverall(minor, "EGP") }
+    fun setMonthStartDay(day: Int) = viewModelScope.launch { settings.setMonthStartDay(day) }
+    fun setIncomeAmount(source: IncomeSource, minor: Long) = viewModelScope.launch { income.setAmount(source, minor) }
+    fun forgetLearned() = viewModelScope.launch { learned.forgetAll() }
     fun loadDemo() = viewModelScope.launch { demo.load() }
     fun clearDemo() = viewModelScope.launch { demo.clear() }
     private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
@@ -227,6 +241,59 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
         }
 
         item {
+            SectionCard(title = stringResource(R.string.settings_pay_cycle)) {
+                var pickingDay by remember { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().clickable { pickingDay = true }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.setting_month_start), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.setting_month_start_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(state.monthStartDay.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                }
+                if (pickingDay) {
+                    DayPickerDialog(state.monthStartDay, onDismiss = { pickingDay = false }) { vm.setMonthStartDay(it); pickingDay = false }
+                }
+                if (state.incomeSources.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.settings_income), style = MaterialTheme.typography.titleSmall)
+                    state.incomeSources.forEach { src ->
+                        var editing by remember(src.key) { mutableStateOf(false) }
+                        Row(
+                            Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(src.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text(
+                                src.amountMinor?.let { money(it) } ?: stringResource(R.string.income_set_amount),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (src.amountMinor == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        if (editing) {
+                            BudgetDialog(src.amountMinor, onDismiss = { editing = false }, title = src.label) { vm.setIncomeAmount(src, it); editing = false }
+                        }
+                    }
+                    Text(stringResource(R.string.settings_income_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = stringResource(R.string.settings_learned)) {
+                Text(
+                    stringResource(R.string.settings_learned_count, state.learnedFormats),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (state.learnedFormats > 0) {
+                    TextButton(onClick = { vm.forgetLearned() }) { Text(stringResource(R.string.settings_learned_forget)) }
+                }
+            }
+        }
+
+        item {
             SectionCard(title = stringResource(R.string.settings_notifications)) {
                 NotificationPermissionCard()
                 ToggleRow(stringResource(R.string.setting_notify_txn), stringResource(R.string.setting_notify_txn_help), state.notifyTransactions, vm::setNotifyTransactions)
@@ -335,4 +402,28 @@ private fun ToggleRow(title: String, help: String, checked: Boolean, onChange: (
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+@Composable
+private fun DayPickerDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setting_month_start)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                (1..28).chunked(7).forEach { week ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        week.forEach { d ->
+                            androidx.compose.material3.FilterChip(
+                                selected = d == current,
+                                onClick = { onPick(d) },
+                                label = { Text(d.toString()) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }

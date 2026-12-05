@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -33,6 +35,8 @@ import com.cardsense.app.ui.cards.CardsScreen
 import com.cardsense.app.ui.home.HomeScreen
 import com.cardsense.app.ui.review.ReviewScreen
 import com.cardsense.app.ui.settings.SettingsScreen
+import com.cardsense.app.ui.transactions.TransactionEditScreen
+import com.cardsense.app.ui.transactions.TransactionEditViewModel
 import com.cardsense.app.ui.transactions.TransactionsScreen
 
 enum class TopLevel(val route: String, @StringRes val label: Int, val icon: ImageVector) {
@@ -44,6 +48,8 @@ enum class TopLevel(val route: String, @StringRes val label: Int, val icon: Imag
 }
 
 private const val REVIEW_ROUTE = "review"
+private const val TXN_ROUTE = "txn/{${TransactionEditViewModel.ARG_ID}}"
+private fun txnRoute(id: Long) = "txn/$id"
 
 @Composable
 fun CardSenseRoot() {
@@ -73,13 +79,24 @@ fun CardSenseRoot() {
                     onSeeAll = { nav.navigateTopLevel(TopLevel.TRANSACTIONS.route) },
                     onOpenReview = { nav.navigate(REVIEW_ROUTE) },
                     onOpenCards = { nav.navigateTopLevel(TopLevel.CARDS.route) },
+                    onOpenTransaction = { nav.navigate(txnRoute(it)) },
                 )
             }
-            composable(TopLevel.TRANSACTIONS.route) { TransactionsScreen(onOpenReview = { nav.navigate(REVIEW_ROUTE) }) }
+            composable(TopLevel.TRANSACTIONS.route) {
+                TransactionsScreen(
+                    onOpenReview = { nav.navigate(REVIEW_ROUTE) },
+                    onOpenTransaction = { nav.navigate(txnRoute(it)) },
+                    onAddTransaction = { nav.navigate(txnRoute(0)) },
+                )
+            }
             composable(TopLevel.ANALYTICS.route) { AnalyticsScreen() }
             composable(TopLevel.CARDS.route) { CardsScreen() }
             composable(TopLevel.SETTINGS.route) { SettingsScreen() }
             composable(REVIEW_ROUTE) { ReviewScreen(onBack = { nav.popBackStack() }) }
+            composable(
+                TXN_ROUTE,
+                arguments = listOf(navArgument(TransactionEditViewModel.ARG_ID) { type = NavType.LongType }),
+            ) { TransactionEditScreen(onDone = { nav.popBackStack() }) }
         }
     }
 }

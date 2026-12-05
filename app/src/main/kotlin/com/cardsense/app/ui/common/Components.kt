@@ -187,7 +187,7 @@ fun BreakdownList(entries: List<BreakdownEntry>, money: MoneyFormatter) {
 fun TransactionRow(item: TransactionItem, money: MoneyFormatter, dates: DateFormatter, modifier: Modifier = Modifier) {
     val status = LocalStatusColors.current
     val inactive = item.status == TransactionStatus.DECLINED || item.status == TransactionStatus.REVERSED || item.excluded
-    val amountText = when (item.type) {
+    val amountText = if (item.amountMinor == 0L) "—" else when (item.type) {
         TransactionType.REFUND -> "−" + money(item.amountMinor, item.currency)
         TransactionType.TRANSFER_IN -> "+" + money(item.amountMinor, item.currency)
         else -> money(item.amountMinor, item.currency)
@@ -301,14 +301,14 @@ fun EmptyState(title: String, body: String, actionLabel: String?, onAction: () -
 
 /** Monthly budget entry. Accepts "20000", "20,000" or Arabic digits; stores exact piastres. */
 @Composable
-fun BudgetDialog(initialMinor: Long?, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+fun BudgetDialog(initialMinor: Long?, onDismiss: () -> Unit, title: String? = null, onSave: (Long) -> Unit) {
     var text by remember {
         mutableStateOf(initialMinor?.let { Money(it, "EGP").toMajor().stripTrailingZeros().toPlainString() } ?: "")
     }
     var error by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.budget_dialog_title)) },
+        title = { Text(title ?: stringResource(R.string.budget_dialog_title)) },
         text = {
             OutlinedTextField(
                 value = text,

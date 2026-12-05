@@ -12,10 +12,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         BankEntity::class, CardEntity::class, ParseTemplateEntity::class, RawSmsEntity::class,
-        CategoryEntity::class, TransactionEntity::class, MerchantRuleEntity::class,
+        CategoryEntity::class, TransactionEntity::class, MerchantRuleEntity::class, CardStatementEntity::class, IncomeSourceEntity::class,
         BudgetEntity::class, AlertStateEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -29,6 +29,8 @@ abstract class CardSenseDatabase : RoomDatabase() {
     abstract fun parseTemplateDao(): ParseTemplateDao
     abstract fun rawSmsDao(): RawSmsDao
     abstract fun merchantRuleDao(): MerchantRuleDao
+    abstract fun statementDao(): StatementDao
+    abstract fun incomeSourceDao(): IncomeSourceDao
 
     companion object {
         const val NAME = "cardsense.db"
@@ -63,6 +65,29 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL(
             "UPDATE transactions SET categoryId = 'instapay' " +
                 "WHERE dedupeKey LIKE 'ref:%' AND type = 'TRANSFER_OUT' AND categoryId = 'transfers'"
+        )
+    }
+}
+
+/** v3 -> v4: credit-card statements, income sources, "income" category. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `card_statements` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`cardId` INTEGER NOT NULL, `currency` TEXT NOT NULL, `totalMinor` INTEGER NOT NULL, `minDueMinor` INTEGER NOT NULL, " +
+                "`dueEpochDay` INTEGER NOT NULL, `issuedAt` INTEGER NOT NULL, `paidMinor` INTEGER NOT NULL, `remindedMask` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`cardId`) REFERENCES `cards`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_card_statements_cardId_dueEpochDay` ON `card_statements` (`cardId`, `dueEpochDay`)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `income_sources` (`key` TEXT NOT NULL, `label` TEXT NOT NULL, " +
+                "`amountMinor` INTEGER, `isSalary` INTEGER NOT NULL, PRIMARY KEY(`key`))"
+        )
+        db.execSQL(
+            "INSERT OR IGNORE INTO categories (id, nameEn, nameAr, colorArgb, builtin) " +
+                "VALUES ('income', 'Income', 'دخل', ${0xFF2BD99FL}, 1)"
         )
     }
 }

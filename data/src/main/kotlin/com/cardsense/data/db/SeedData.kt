@@ -37,6 +37,7 @@ object SeedData {
         Category("atm", "ATM Withdrawals", "سحب نقدي", 0xFF9BA7BBL, true),
         Category("transfers", "Transfers", "تحويلات", 0xFF8FA8FFL, true),
         Category("instapay", "InstaPay", "إنستاباي", 0xFF7C5CFFL, true),
+        Category("income", "Income", "دخل", 0xFF2BD99FL, true),
         Category("other", "Other", "أخرى", 0xFF5C6B84L, true),
     )
 }

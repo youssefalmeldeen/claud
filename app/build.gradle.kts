@@ -16,8 +16,8 @@ android {
         applicationId = "com.cardsense"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.5.0"
         testInstrumentationRunner = "com.cardsense.app.HiltTestRunner"
     }
 
@@ -67,6 +67,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.compose.material.icons.extended)
     debugImplementation(libs.compose.ui.tooling)
 

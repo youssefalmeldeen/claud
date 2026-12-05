@@ -1,5 +1,17 @@
 package com.cardsense.app.ui.transactions
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,6 +88,7 @@ class TransactionsViewModel @Inject constructor(
     cards: CardRepository,
     periods: PeriodCalculator,
     private val ingestor: SmsIngestor,
+    private val exporter: TransactionExporter,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -106,6 +119,11 @@ class TransactionsViewModel @Inject constructor(
         query.value = text
     }
 
+    /** Writes all transactions to [uri]; reports the row count or null on failure. */
+    fun export(uri: Uri, format: ExportFormat, onResult: (Int?) -> Unit) = viewModelScope.launch {
+        onResult(runCatching { exporter.export(uri, format) }.getOrNull())
+    }
+
     /** Manual import: the same pipeline as a live SMS, so the same dedupe and review rules apply. */
     fun paste(text: String, onResult: (IngestResult) -> Unit) = viewModelScope.launch {
         onResult(ingestor.ingest(sender = null, body = text, receivedAt = Instant.now(), source = TransactionSource.MANUAL))
@@ -113,13 +131,48 @@ class TransactionsViewModel @Inject constructor(
 }
 
 @Composable
-fun TransactionsScreen(onOpenReview: () -> Unit, vm: TransactionsViewModel = hiltViewModel()) {
+fun TransactionsScreen(
+    onOpenReview: () -> Unit,
+    onOpenTransaction: (Long) -> Unit = {},
+    onAddTransaction: () -> Unit = {},
+    vm: TransactionsViewModel = hiltViewModel(),
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val money = rememberMoneyFormatter()
     val dates = rememberDateFormatter()
+    val context = LocalContext.current
     var pasting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var exportResult by remember { mutableStateOf<Int?>(null) }
+    var exportFailed by remember { mutableStateOf(false) }
+
+    fun onExported(count: Int?) {
+        if (count == null) exportFailed = true else exportResult = count
+    }
+    val xlsxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.XLSX.mime)) { uri ->
+        uri?.let { vm.export(it, ExportFormat.XLSX, ::onExported) }
+    }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.CSV.mime)) { uri ->
+        uri?.let { vm.export(it, ExportFormat.CSV, ::onExported) }
+    }
+    val fileBase = remember { "CardSense-" + java.time.LocalDate.now() }
 
     if (pasting) PasteSmsDialog(onDismiss = { pasting = false }, onSubmit = vm::paste)
+    exportResult?.let { n ->
+        AlertDialog(
+            onDismissRequest = { exportResult = null },
+            title = { Text(stringResource(R.string.export_done_title)) },
+            text = { Text(context.resources.getQuantityString(R.plurals.export_done_body, n, n)) },
+            confirmButton = { TextButton(onClick = { exportResult = null }) { Text(stringResource(R.string.ok)) } },
+        )
+    }
+    if (exportFailed) {
+        AlertDialog(
+            onDismissRequest = { exportFailed = false },
+            title = { Text(stringResource(R.string.export_failed)) },
+            confirmButton = { TextButton(onClick = { exportFailed = false }) { Text(stringResource(R.string.ok)) } },
+        )
+    }
 
     Column(Modifier.fillMaxSize().testTag("screen_transactions")) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -132,8 +185,30 @@ fun TransactionsScreen(onOpenReview: () -> Unit, vm: TransactionsViewModel = hil
                 placeholder = { Text(stringResource(R.string.search_hint)) },
                 shape = MaterialTheme.shapes.medium,
             )
-            IconButton(onClick = { pasting = true }) {
-                Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.paste_sms))
+            IconButton(onClick = onAddTransaction) {
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.txn_add_title))
+            }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.paste_sms)) },
+                        leadingIcon = { Icon(Icons.Rounded.ContentPaste, contentDescription = null) },
+                        onClick = { menu = false; pasting = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.export_xlsx)) },
+                        leadingIcon = { Icon(Icons.Rounded.TableChart, contentDescription = null) },
+                        onClick = { menu = false; xlsxLauncher.launch("$fileBase.xlsx") },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.export_csv)) },
+                        leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                        onClick = { menu = false; csvLauncher.launch("$fileBase.csv") },
+                    )
+                }
             }
         }
         if (state.pendingReview > 0) {
@@ -161,7 +236,9 @@ fun TransactionsScreen(onOpenReview: () -> Unit, vm: TransactionsViewModel = hil
                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                     )
                 }
-                items(group.items, key = { it.id }) { TransactionRow(it, money, dates) }
+                items(group.items, key = { it.id }) { item ->
+                    TransactionRow(item, money, dates, Modifier.clickable { onOpenTransaction(item.id) })
+                }
             }
         }
     }
@@ -194,11 +271,13 @@ private fun PasteSmsDialog(onDismiss: () -> Unit, onSubmit: (String, (IngestResu
                 onSubmit(text) { result ->
                     message = when (result) {
                         is IngestResult.Added -> if (result.needsReview) R.string.paste_review else R.string.paste_added
+                        is IngestResult.Income -> if (result.needsAmount) R.string.paste_review else R.string.paste_added
+                        is IngestResult.Statement -> R.string.paste_statement
                         IngestResult.Duplicate -> R.string.paste_duplicate
                         is IngestResult.Ignored ->
                             if (result.reason == ParseOutcome.Reason.OTP) R.string.paste_otp else R.string.paste_not_txn
                     }
-                    if (result is IngestResult.Added) text = ""
+                    if (result is IngestResult.Added || result is IngestResult.Income || result is IngestResult.Statement) text = ""
                 }
             }) { Text(stringResource(R.string.paste_add)) }
         },

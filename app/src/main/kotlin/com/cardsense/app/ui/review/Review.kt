@@ -3,6 +3,14 @@
 package com.cardsense.app.ui.review
 
 import androidx.compose.foundation.layout.Arrangement
+import com.cardsense.core.model.Money
+import com.cardsense.core.model.Digits
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -59,7 +67,8 @@ class ReviewViewModel @Inject constructor(private val repo: ReviewRepository) : 
     fun confirm(item: PendingItem, type: TransactionType = item.transaction.type) = viewModelScope.launch { repo.confirm(item, type) }
     fun notSpending(item: PendingItem) = viewModelScope.launch { repo.markNotSpending(item) }
     fun discard(item: PendingItem) = viewModelScope.launch { repo.discard(item) }
-    fun confirmAll() = viewModelScope.launch { repo.confirmAll() }
+    fun confirmAll() = viewModelScope.launch { repo.confirmAll(items.value.orEmpty()) }
+    fun setIncomeAmount(item: PendingItem, minor: Long) = viewModelScope.launch { repo.setIncomeAmount(item, minor) }
 }
 
 @Composable
@@ -99,6 +108,10 @@ fun ReviewScreen(onBack: () -> Unit, vm: ReviewViewModel = hiltViewModel()) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list.orEmpty(), key = { it.transaction.id }) { item ->
                 val t = item.transaction
+                if (item.needsIncomeAmount) {
+                    IncomeAmountCard(item, dates.dayTime(t.occurredAt)) { vm.setIncomeAmount(item, it) }
+                    return@items
+                }
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -109,6 +122,7 @@ fun ReviewScreen(onBack: () -> Unit, vm: ReviewViewModel = hiltViewModel()) {
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(stringResource(R.string.review_parsed_as, typeLabel(t.type)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    Text(stringResource(R.string.review_learns), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                     item.smsText?.let { sms ->
                         Spacer(Modifier.height(10.dp))
@@ -135,5 +149,38 @@ fun ReviewScreen(onBack: () -> Unit, vm: ReviewViewModel = hiltViewModel()) {
                 }
             }
         }
+    }
+}
+
+/** "تم إضافة المرتب…" with no amount: type it once, it is remembered for this source. */
+@Composable
+private fun IncomeAmountCard(item: PendingItem, whenText: String, onSave: (Long) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    SectionCard {
+        Text(stringResource(R.string.review_income_title, item.transaction.merchantDisplay), style = MaterialTheme.typography.titleMedium)
+        Text(whenText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item.smsText?.let { sms ->
+            Spacer(Modifier.height(8.dp))
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
+                Text(sms, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp).fillMaxWidth())
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it; error = false },
+            label = { Text(stringResource(R.string.review_income_amount)) },
+            supportingText = { Text(stringResource(if (error) R.string.budget_error else R.string.review_income_help)) },
+            isError = error,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            val minor = Digits.normalizeAmountInput(text)?.let { runCatching { Money.parse(it, "EGP").minor }.getOrNull() }
+            if (minor == null || minor <= 0) error = true else onSave(minor)
+        }) { Text(stringResource(R.string.review_income_save)) }
     }
 }

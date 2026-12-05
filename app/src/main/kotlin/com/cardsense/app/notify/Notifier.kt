@@ -53,7 +53,10 @@ class Notifier @Inject constructor(
         val entity = db.transactionDao().get(txnId) ?: return
         val txn = entity.toDomain()
         if (txn.status == TransactionStatus.DECLINED) {
-            post(CH_TXN, (NOTIF_TXN_BASE + txnId).toInt(), context.getString(R.string.notif_declined_title, money(txn.amount.minor, txn.amount.currency)), txn.merchantDisplay)
+            val title = if (txn.amount.minor == 0L) context.getString(R.string.notif_declined_at_title, txn.merchantDisplay)
+            else context.getString(R.string.notif_declined_title, money(txn.amount.minor, txn.amount.currency))
+            val body = listOfNotNull(if (txn.amount.minor == 0L) null else txn.merchantDisplay, txn.note).joinToString(" · ")
+            post(CH_TXN, (NOTIF_TXN_BASE + txnId).toInt(), title, body)
             return
         }
         val card = txn.cardId?.let { db.cardDao().get(it) }
@@ -64,6 +67,9 @@ class Notifier @Inject constructor(
             needsReview -> context.getString(R.string.notif_review_title, money(txn.amount.minor, txn.amount.currency))
             instaPay -> context.getString(R.string.notif_instapay_title, money(txn.amount.minor, txn.amount.currency))
             txn.type == TransactionType.TRANSFER_OUT -> context.getString(R.string.notif_transfer_title, money(txn.amount.minor, txn.amount.currency))
+            txn.type == TransactionType.TRANSFER_OWN -> context.getString(R.string.notif_own_title, money(txn.amount.minor, txn.amount.currency))
+            txn.type == TransactionType.TRANSFER_IN -> context.getString(R.string.notif_in_title, money(txn.amount.minor, txn.amount.currency))
+            txn.type == TransactionType.REFUND || txn.type == TransactionType.REVERSAL -> context.getString(R.string.notif_refund_title, money(txn.amount.minor, txn.amount.currency))
             else -> context.getString(R.string.notif_spent_title, money(txn.amount.minor, txn.amount.currency))
         }
         val who = if (txn.type == TransactionType.TRANSFER_OUT) context.getString(R.string.notif_to, txn.merchantDisplay) else txn.merchantDisplay
@@ -78,6 +84,63 @@ class Notifier @Inject constructor(
         }
         post(CH_TXN, (NOTIF_TXN_BASE + txnId).toInt(), title, body)
     }
+
+    /** A new credit-card statement: what is owed and by when. */
+    suspend fun onStatement(statementId: Long) {
+        if (!settings.notifyBudget.first()) return
+        val st = db.statementDao().get(statementId) ?: return
+        val card = db.cardDao().get(st.cardId)
+        val due = java.time.LocalDate.ofEpochDay(st.dueEpochDay)
+        post(
+            CH_BUDGET, (NOTIF_BILL_BASE + statementId).toInt(),
+            context.getString(R.string.notif_statement_title, card?.nickname ?: "••", money(st.totalMinor, st.currency)),
+            context.getString(R.string.notif_statement_body, money(st.minDueMinor, st.currency), dateText(due)),
+        )
+        checkCardBills()
+    }
+
+    /** Salary / allowance arrived. */
+    suspend fun onIncome(txnId: Long, needsAmount: Boolean) {
+        if (!settings.notifyTransactions.first()) return
+        val t = db.transactionDao().get(txnId) ?: return
+        val title = if (needsAmount) context.getString(R.string.notif_income_needs_amount_title, t.merchantDisplay)
+        else context.getString(R.string.notif_income_title, t.merchantDisplay, money(t.amountMinor, t.currency))
+        val body = context.getString(if (needsAmount) R.string.notif_income_needs_amount_body else R.string.notif_income_body)
+        post(CH_TXN, (NOTIF_TXN_BASE + txnId).toInt(), title, body)
+    }
+
+    /**
+     * Credit-card bill reminders: 3 days before, 1 day before and on the due date, each
+     * once (tracked in the statement's remindedMask). Paid bills are skipped.
+     */
+    suspend fun checkCardBills() {
+        if (!settings.notifyBudget.first()) return
+        val today = periods.localDate(clock.instant())
+        db.statementDao().open(today.toEpochDay()).forEach { st ->
+            val daysLeft = st.dueEpochDay - today.toEpochDay()
+            val bit = when {
+                daysLeft <= 0L -> 4
+                daysLeft <= 1L -> 2
+                daysLeft <= 3L -> 1
+                else -> return@forEach
+            }
+            if (st.remindedMask and bit != 0) return@forEach
+            db.statementDao().update(st.copy(remindedMask = st.remindedMask or bit or (bit - 1)))
+            val card = db.cardDao().get(st.cardId)
+            val remaining = (st.totalMinor - st.paidMinor).coerceAtLeast(0)
+            val minLeft = (st.minDueMinor - st.paidMinor).coerceAtLeast(0)
+            val title = when (bit) {
+                4 -> context.getString(R.string.notif_bill_today_title, card?.nickname ?: "••")
+                2 -> context.getString(R.string.notif_bill_tomorrow_title, card?.nickname ?: "••")
+                else -> context.getString(R.string.notif_bill_soon_title, card?.nickname ?: "••", daysLeft.toInt())
+            }
+            val body = context.getString(R.string.notif_bill_body, money(remaining, st.currency), money(minLeft, st.currency))
+            post(CH_BUDGET, (NOTIF_BILL_BASE + st.id).toInt(), title, body)
+        }
+    }
+
+    private fun dateText(d: java.time.LocalDate): String =
+        java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale()).format(d)
 
     /** Fires the 80% / 100% monthly-budget alerts that have not fired yet this month. */
     suspend fun checkBudget() {
@@ -166,6 +229,7 @@ class Notifier @Inject constructor(
         private const val CH_BUDGET = "budget"
         private const val NOTIF_TXN_BASE = 1_000L
         private const val NOTIF_BUDGET_ID = 1
+        private const val NOTIF_BILL_BASE = 500_000L
         private val THRESHOLDS = listOf(80, 100)
     }
 }

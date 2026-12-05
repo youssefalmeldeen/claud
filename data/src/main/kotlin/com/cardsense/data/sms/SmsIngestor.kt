@@ -6,13 +6,22 @@ import com.cardsense.core.model.RawSmsStatus
 import com.cardsense.core.model.TransactionSource
 import com.cardsense.core.model.TransactionStatus
 import com.cardsense.core.model.TransactionType
+import com.cardsense.core.parse.BuiltinTemplates
+import com.cardsense.core.parse.CardStatement
+import com.cardsense.core.parse.IncomeNotice
+import com.cardsense.core.parse.IncomeParser
 import com.cardsense.core.parse.InstaPay
+import com.cardsense.core.parse.StatementParser
+import com.cardsense.core.parse.Merchants
 import com.cardsense.core.parse.ParseOutcome
 import com.cardsense.core.parse.ParsedSms
 import com.cardsense.core.parse.SmsNormalizer
 import com.cardsense.core.parse.SmsParser
 import com.cardsense.core.time.PeriodCalculator
 import com.cardsense.data.db.CardEntity
+import com.cardsense.data.db.CardStatementEntity
+import com.cardsense.data.db.IncomeSourceEntity
+import com.cardsense.data.repo.SettingsRepository
 import com.cardsense.data.db.CardSenseDatabase
 import com.cardsense.data.db.RawSmsEntity
 import com.cardsense.data.db.SeedData
@@ -29,6 +38,10 @@ fun interface ReviewPolicy {
 
 sealed interface IngestResult {
     data class Added(val transactionId: Long, val needsReview: Boolean) : IngestResult
+    /** A credit-card statement was saved (or updated). */
+    data class Statement(val statementId: Long) : IngestResult
+    /** A fixed-income notice was recorded; [needsAmount] when its amount is not known yet. */
+    data class Income(val transactionId: Long, val needsAmount: Boolean, val isSalary: Boolean) : IngestResult
     data object Duplicate : IngestResult
     data class Ignored(val reason: ParseOutcome.Reason) : IngestResult
 }
@@ -55,13 +68,31 @@ class SmsIngestor @Inject constructor(
     private val parser: SmsParser,
     private val periods: PeriodCalculator,
     private val policy: ReviewPolicy,
+    private val settings: SettingsRepository,
 ) {
+    private val linker = TransactionLinker(db)
+
+    /** Builtin formats plus the ones learned from Review (learned ones first). */
+    private suspend fun currentParser(): SmsParser {
+        val learned = db.parseTemplateDao().learned().mapNotNull { LearnedTemplates.fromEntity(it) }
+        return if (learned.isEmpty()) parser else SmsParser(learned + BuiltinTemplates.all)
+    }
 
     suspend fun ingest(sender: String?, body: String, receivedAt: Instant, source: TransactionSource): IngestResult {
-        val outcome = parser.parse(body)
+        StatementParser.parse(body)?.let { return ingestStatement(it, receivedAt) }
+        IncomeParser.parse(body)?.let { return ingestIncome(it, body, sender, receivedAt, source) }
+
+        val outcome = currentParser().parse(body)
         if (outcome is ParseOutcome.Ignored) return IngestResult.Ignored(outcome.reason)
         val p = (outcome as ParseOutcome.Parsed).sms
-        val hash = SmsNormalizer.hash(body)
+        // Messages without their own date or reference (e.g. a decline notice) look the same
+        // every time: tell them apart by when they arrived (10-minute window, so a double
+        // delivery is still caught).
+        val hash = if (p.date == null && p.reference == null) {
+            SmsNormalizer.hash(body + "|" + receivedAt.epochSecond / DATELESS_WINDOW_SECONDS)
+        } else {
+            SmsNormalizer.hash(body)
+        }
         val dedupeKey = p.reference?.let { "ref:${p.bankId}:$it" } ?: "sms:$hash"
         val autoRecord = policy.autoRecord()
 
@@ -116,14 +147,115 @@ class SmsIngestor @Inject constructor(
                     source = source,
                     confidence = p.confidence,
                     reviewed = false,
+                    excluded = p.excluded,
+                    note = p.note,
+                    linkedTxnId = null,
+                    dedupeKey = dedupeKey,
+                )
+            )
+            // Paying a credit card settles its latest open statement.
+            if (txnId > 0 && p.cardPayment && sourceCard != null) {
+                db.statementDao().latestOpen(sourceCard.id)?.let { st ->
+                    db.statementDao().update(st.copy(paidMinor = st.paidMinor + p.amount.minor))
+                }
+            }
+            // A refund/reversal is tied to its purchase; a reversal cancels that purchase.
+            if (txnId > 0 && !needsReview && (type == TransactionType.REFUND || type == TransactionType.REVERSAL)) {
+                linker.link(txnId)
+            }
+            IngestResult.Added(txnId, needsReview)
+        }
+    }
+
+    private suspend fun ingestStatement(st: CardStatement, receivedAt: Instant): IngestResult = db.withTransaction {
+        val cards = db.cardDao()
+        val card = cards.find(st.bankId, st.last4.value) ?: run {
+            val bankName = SeedData.banks.firstOrNull { it.id == st.bankId }?.nameEn ?: st.bankId
+            val id = cards.insert(
+                CardEntity(
+                    bankId = st.bankId,
+                    last4 = st.last4.value,
+                    nickname = "$bankName credit card ••${st.last4.value}",
+                    colorArgb = AUTO_COLORS[cards.count() % AUTO_COLORS.size],
+                    kind = AccountKind.CARD,
+                    autoAdded = true,
+                )
+            )
+            cards.get(id)!!
+        }
+        val due = st.dueDate.toEpochDay()
+        val existing = db.statementDao().find(card.id, due)
+        val id = if (existing != null) {
+            db.statementDao().update(existing.copy(totalMinor = st.total.minor, minDueMinor = st.minimumDue.minor, currency = st.total.currency))
+            existing.id
+        } else {
+            db.statementDao().insert(
+                CardStatementEntity(
+                    cardId = card.id,
+                    currency = st.total.currency,
+                    totalMinor = st.total.minor,
+                    minDueMinor = st.minimumDue.minor,
+                    dueEpochDay = due,
+                    issuedAt = receivedAt.toEpochMilli(),
+                    paidMinor = 0,
+                    remindedMask = 0,
+                )
+            )
+        }
+        IngestResult.Statement(id)
+    }
+
+    /**
+     * Fixed income (salary, allowances): recorded as money in (never spending) with the
+     * amount the user set for that source. The first time, the amount is unknown, so it
+     * waits in Review for the user to type it; after that it is automatic.
+     */
+    private suspend fun ingestIncome(n: IncomeNotice, body: String, sender: String?, receivedAt: Instant, source: TransactionSource): IngestResult {
+        val day = periods.localDate(receivedAt)
+        val dedupeKey = "income:${n.key}:${day.toEpochDay()}"
+        val result = db.withTransaction {
+            if (db.transactionDao().existsDedupeKey(dedupeKey)) return@withTransaction IngestResult.Duplicate
+            db.incomeSourceDao().insert(IncomeSourceEntity(n.key, n.label, amountMinor = null, isSalary = n.isSalary))
+            val src = db.incomeSourceDao().get(n.key)
+            val amount = src?.amountMinor
+            val needsAmount = amount == null
+            val rawId = db.rawSmsDao().insert(
+                RawSmsEntity(
+                    sender = sender.orEmpty(),
+                    receivedAt = receivedAt.toEpochMilli(),
+                    bodyCipher = if (needsAmount) body.toByteArray(Charsets.UTF_8) else null,
+                    bodyHash = SmsNormalizer.hash(body + "|" + dedupeKey),
+                    status = if (needsAmount) RawSmsStatus.REVIEW else RawSmsStatus.PARSED,
+                    templateId = null,
+                )
+            ).takeIf { it > 0 }
+            val id = db.transactionDao().insert(
+                TransactionEntity(
+                    cardId = null,
+                    rawSmsId = rawId,
+                    amountMinor = amount ?: 0,
+                    currency = BASE_CURRENCY,
+                    amountBaseMinor = amount ?: 0,
+                    merchantRaw = n.label,
+                    merchantDisplay = src?.label ?: n.label,
+                    categoryId = INCOME_CATEGORY,
+                    type = TransactionType.TRANSFER_IN,
+                    status = if (needsAmount) TransactionStatus.PENDING_REVIEW else TransactionStatus.SUCCESS,
+                    occurredAt = receivedAt.toEpochMilli(),
+                    source = source,
+                    confidence = 1f,
+                    reviewed = !needsAmount,
                     excluded = false,
                     note = null,
                     linkedTxnId = null,
                     dedupeKey = dedupeKey,
                 )
             )
-            IngestResult.Added(txnId, needsReview)
+            IngestResult.Income(id, needsAmount, n.isSalary)
         }
+        // A salary marks the start of a new pay cycle.
+        if (result is IngestResult.Income && n.isSalary) settings.addSalaryDate(day)
+        return result
     }
 
     private suspend fun resolveAccounts(p: ParsedSms, autoRecord: Boolean): Pair<CardEntity?, CardEntity?> {
@@ -173,17 +305,21 @@ class SmsIngestor @Inject constructor(
         return source to dest
     }
 
-    private suspend fun categorize(type: TransactionType, merchant: String?, instaPay: Boolean): String = when {
-        instaPay && type == TransactionType.TRANSFER_OUT -> InstaPay.CATEGORY_ID
-        else -> categorizeByType(type, merchant)
+    /** Learned rule for this merchant first (your corrections win), then InstaPay, then the type default. */
+    private suspend fun categorize(type: TransactionType, merchant: String?, instaPay: Boolean): String {
+        merchant?.let { m -> Merchants.key(m).takeIf { it.isNotEmpty() } }
+            ?.let { db.merchantRuleDao().find(it)?.categoryId }
+            ?.let { return it }
+        return when {
+            instaPay && type == TransactionType.TRANSFER_OUT -> InstaPay.CATEGORY_ID
+            else -> categorizeByType(type)
+        }
     }
 
-    private suspend fun categorizeByType(type: TransactionType, merchant: String?): String = when (type) {
+    private fun categorizeByType(type: TransactionType): String = when (type) {
         TransactionType.ATM_WITHDRAWAL -> "atm"
         TransactionType.TRANSFER_OUT, TransactionType.TRANSFER_IN, TransactionType.TRANSFER_OWN -> "transfers"
-        else -> merchant
-            ?.let { db.merchantRuleDao().find(SmsNormalizer.normalize(it).lowercase())?.categoryId }
-            ?: "other"
+        else -> "other"
     }
 
     /** A readable label when the SMS names no merchant, e.g. "••1111 → ••2222". */
@@ -209,6 +345,8 @@ class SmsIngestor @Inject constructor(
 
     private companion object {
         const val BASE_CURRENCY = "EGP"
+        const val INCOME_CATEGORY = "income"
+        const val DATELESS_WINDOW_SECONDS = 600L
         val OWN_DEBIT_TYPES = setOf(
             TransactionType.PURCHASE, TransactionType.ONLINE_PURCHASE, TransactionType.ATM_WITHDRAWAL,
             TransactionType.FEE, TransactionType.TRANSFER_OUT,

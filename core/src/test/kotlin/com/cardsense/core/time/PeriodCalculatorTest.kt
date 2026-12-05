@@ -71,4 +71,34 @@ class PeriodCalculatorTest {
         assertThrows(IllegalArgumentException::class.java) { PeriodCalculator(monthStartDay = 0) }
         assertThrows(IllegalArgumentException::class.java) { PeriodCalculator(monthStartDay = 32) }
     }
+
+    @Test fun `early salary starts the new pay cycle on the day it arrives`() {
+        val d = { s: String -> LocalDate.parse(s) }
+        val calc = PeriodCalculator(startDayProvider = { 25 }, salaryDates = { listOf(d("2026-11-25"), d("2026-12-23")) })
+        val dec23 = calc.month(cairo("2026-12-23T09:00"))
+        assertEquals(cairo("2026-12-23T00:00"), dec23.start)
+        assertEquals(cairo("2027-01-25T00:00"), dec23.endExclusive)
+        // The previous cycle ends when the early salary arrived.
+        assertEquals(cairo("2026-12-23T00:00"), calc.month(cairo("2026-12-22T23:00")).endExclusive)
+    }
+
+    @Test fun `late salary keeps the old cycle running until it arrives`() {
+        val d = { s: String -> LocalDate.parse(s) }
+        val calc = PeriodCalculator(startDayProvider = { 25 }, salaryDates = { listOf(d("2026-12-27")) })
+        assertEquals(cairo("2026-11-25T00:00"), calc.month(cairo("2026-12-26T12:00")).start)
+        assertEquals(cairo("2026-12-27T00:00"), calc.month(cairo("2026-12-27T08:00")).start)
+    }
+
+    @Test fun `a salary far from the start day is not treated as the cycle start`() {
+        val calc = PeriodCalculator(startDayProvider = { 25 }, salaryDates = { listOf(LocalDate.parse("2026-12-10")) })
+        assertEquals(cairo("2026-11-25T00:00"), calc.month(cairo("2026-12-12T12:00")).start)
+    }
+
+    @Test fun `live start day comes from the provider`() {
+        var day = 1
+        val calc = PeriodCalculator(startDayProvider = { day })
+        assertEquals(cairo("2026-12-01T00:00"), calc.month(cairo("2026-12-02T10:00")).start)
+        day = 25
+        assertEquals(cairo("2026-11-25T00:00"), calc.month(cairo("2026-12-02T10:00")).start)
+    }
 }

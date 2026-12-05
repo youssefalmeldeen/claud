@@ -52,7 +52,10 @@ class SmsIngestorTest {
             .addCallback(SeedCallback)
             .build()
         // Auto-record off: these tests check the strict review rules.
-        ingestor = SmsIngestor(db, SmsParser(BuiltinTemplates.all), PeriodCalculator(), ReviewPolicy { false })
+        val prefs = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+            produceFile = { java.io.File(context.cacheDir, "test-${System.nanoTime()}.preferences_pb") }
+        )
+        ingestor = SmsIngestor(db, SmsParser(BuiltinTemplates.all), PeriodCalculator(), ReviewPolicy { false }, com.cardsense.data.repo.SettingsRepository(prefs))
     }
 
     @After fun tearDown() = db.close()

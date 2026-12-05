@@ -24,15 +24,24 @@ data class Period(val start: Instant, val endExclusive: Instant) {
  *
  * @param monthStartDay day of the month the budget month starts (1-31). When a month
  *        is shorter, its last day is used, e.g. 31 -> Feb 28.
+ * @param startDayProvider live value of [monthStartDay] (from settings); overrides it.
+ * @param salaryDates days a salary actually arrived. A salary within [ANCHOR_DAYS] of the
+ *        nominal start moves the month boundary to that day, so a pay cycle runs from one
+ *        salary to the next even when it comes a few days early or late.
  */
 class PeriodCalculator(
     val zone: ZoneId = CAIRO,
     val weekStart: DayOfWeek = DayOfWeek.SATURDAY,
-    val monthStartDay: Int = 1,
+    private val monthStartDay: Int = 1,
+    private val startDayProvider: (() -> Int)? = null,
+    private val salaryDates: () -> List<LocalDate> = { emptyList() },
 ) {
     init {
         require(monthStartDay in 1..31) { "monthStartDay must be 1-31" }
     }
+
+    /** The start day in effect right now. */
+    val currentMonthStartDay: Int get() = (startDayProvider?.invoke() ?: monthStartDay).coerceIn(1, 31)
 
     fun day(at: Instant): Period {
         val date = localDate(at)
@@ -46,10 +55,17 @@ class PeriodCalculator(
 
     fun month(at: Instant): Period {
         val date = localDate(at)
-        val thisMonthStart = monthStartIn(YearMonth.from(date))
-        val first = if (date < thisMonthStart) monthStartIn(YearMonth.from(date).minusMonths(1)) else thisMonthStart
-        val next = monthStartIn(YearMonth.from(first).plusMonths(1))
-        return Period(startOf(first), startOf(next))
+        val day = currentMonthStartDay
+        val anchors = salaryDates()
+        // Effective start of the cycle that begins near the nominal start of month [ym].
+        fun cycleStart(ym: YearMonth): LocalDate {
+            val nominal = monthStartIn(ym, day)
+            return anchors.filter { kotlin.math.abs(it.toEpochDay() - nominal.toEpochDay()) <= ANCHOR_DAYS }
+                .minByOrNull { kotlin.math.abs(it.toEpochDay() - nominal.toEpochDay()) } ?: nominal
+        }
+        var ym = YearMonth.from(date).plusMonths(1)
+        while (cycleStart(ym) > date) ym = ym.minusMonths(1)
+        return Period(startOf(cycleStart(ym)), startOf(cycleStart(ym.plusMonths(1))))
     }
 
     fun of(period: BudgetPeriod, at: Instant): Period = when (period) {
@@ -72,9 +88,10 @@ class PeriodCalculator(
 
     private fun startOf(date: LocalDate): Instant = date.atStartOfDay(zone).toInstant()
 
-    private fun monthStartIn(ym: YearMonth): LocalDate = ym.atDay(minOf(monthStartDay, ym.lengthOfMonth()))
+    private fun monthStartIn(ym: YearMonth, day: Int): LocalDate = ym.atDay(minOf(day, ym.lengthOfMonth()))
 
     companion object {
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
+        const val ANCHOR_DAYS = 6
     }
 }

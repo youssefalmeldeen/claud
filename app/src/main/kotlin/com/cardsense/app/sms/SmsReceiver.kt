@@ -56,9 +56,14 @@ class SmsReceiver : BroadcastReceiver() {
                     var recorded = false
                     messages.forEach { (sender, body) ->
                         val result = runCatching { ingestor.ingest(sender, body, receivedAt, TransactionSource.SMS) }.getOrNull()
-                        if (result is IngestResult.Added) {
-                            recorded = true
-                            runCatching { notifier.onRecorded(result.transactionId, result.needsReview) }
+                        when (result) {
+                            is IngestResult.Added -> {
+                                recorded = true
+                                runCatching { notifier.onRecorded(result.transactionId, result.needsReview) }
+                            }
+                            is IngestResult.Income -> runCatching { notifier.onIncome(result.transactionId, result.needsAmount) }
+                            is IngestResult.Statement -> runCatching { notifier.onStatement(result.statementId) }
+                            else -> Unit
                         }
                     }
                     if (recorded) runCatching { notifier.checkBudget() }
