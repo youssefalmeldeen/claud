@@ -11,6 +11,7 @@ import com.cardsense.core.parse.CardStatement
 import com.cardsense.core.parse.IncomeNotice
 import com.cardsense.core.parse.IncomeParser
 import com.cardsense.core.parse.InstaPay
+import com.cardsense.core.parse.Senders
 import com.cardsense.core.parse.StatementParser
 import com.cardsense.core.parse.Merchants
 import com.cardsense.core.parse.ParseOutcome
@@ -26,6 +27,7 @@ import com.cardsense.data.db.CardSenseDatabase
 import com.cardsense.data.db.RawSmsEntity
 import com.cardsense.data.db.SeedData
 import com.cardsense.data.db.TransactionEntity
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalTime
 import javax.inject.Inject
@@ -79,6 +81,13 @@ class SmsIngestor @Inject constructor(
     }
 
     suspend fun ingest(sender: String?, body: String, receivedAt: Instant, source: TransactionSource): IngestResult {
+        // Live and imported SMS are read only from the allowed bank senders (Settings).
+        // Text the user pastes by hand has no sender and is always processed.
+        if (source == TransactionSource.SMS || source == TransactionSource.IMPORT) {
+            if (!Senders.isAllowed(sender, settings.allowedSenders.first())) {
+                return IngestResult.Ignored(ParseOutcome.Reason.SENDER_NOT_ALLOWED)
+            }
+        }
         StatementParser.parse(body)?.let { return ingestStatement(it, receivedAt) }
         IncomeParser.parse(body)?.let { return ingestIncome(it, body, sender, receivedAt, source) }
 

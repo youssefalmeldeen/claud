@@ -253,4 +253,8 @@
     <string name="notif_bill_today_title">%1$s bill due today</string>
     <string name="notif_bill_body">Remaining %1$s · minimum still due %2$s</string>
     <string name="notif_declined_at_title">Payment declined at %1$s</string>
+    <string name="setting_senders">Read SMS only from</string>
+    <string name="setting_senders_none">No sender set: no SMS will be read</string>
+    <string name="setting_senders_help">Messages from any other sender are ignored and never stored.</string>
+    <string name="setting_senders_dialog_help">Sender names exactly as your phone shows them, separated by commas, e.g. Banque Misr, CIB</string>
 </resources>

@@ -64,4 +64,14 @@ class TemplateLearnerTest {
     @Test fun `no amount in the text means nothing to learn for a transaction`() {
         assertEquals(null, TemplateLearner.learn("Hello there", Money(100, "EGP"), null, "other", TemplateLearner.Decision(TransactionType.PURCHASE)))
     }
+
+    @Test fun `sender allowlist ignores spaces and case`() {
+        assertTrue(Senders.isAllowed("Banque Misr", Senders.DEFAULT))
+        assertTrue(Senders.isAllowed("BanqueMisr", Senders.DEFAULT))
+        assertTrue(Senders.isAllowed("BANQUE MISR", "CIB, Banque Misr"))
+        assertTrue(!Senders.isAllowed("Vodafone", Senders.DEFAULT))
+        assertTrue(!Senders.isAllowed("+201001234567", Senders.DEFAULT))
+        assertTrue(!Senders.isAllowed(null, Senders.DEFAULT))
+        assertTrue(!Senders.isAllowed("Banque Misr", ""))
+    }
 }

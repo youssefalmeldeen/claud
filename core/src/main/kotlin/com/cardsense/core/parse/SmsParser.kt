@@ -43,7 +43,7 @@ sealed interface ParseOutcome {
     data class Parsed(val sms: ParsedSms) : ParseOutcome
     data class Ignored(val reason: Reason) : ParseOutcome
 
-    enum class Reason { OTP, NOT_A_TRANSACTION, INCOMING_CREDIT }
+    enum class Reason { OTP, NOT_A_TRANSACTION, INCOMING_CREDIT, SENDER_NOT_ALLOWED }
 }
 
 /**

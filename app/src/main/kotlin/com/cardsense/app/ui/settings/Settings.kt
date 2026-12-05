@@ -87,6 +87,7 @@ data class SettingsUiState(
     val monthStartDay: Int = 1,
     val incomeSources: List<IncomeSource> = emptyList(),
     val learnedFormats: Int = 0,
+    val allowedSenders: String = "",
 )
 
 @HiltViewModel
@@ -111,6 +112,7 @@ class SettingsViewModel @Inject constructor(
         .combine(combine(settings.cycle, income.observeSources(), learned.observeCount()) { c, i, l -> Triple(c, i, l) }) { s, (c, i, l) ->
             s.copy(monthStartDay = c.monthStartDay, incomeSources = i, learnedFormats = l)
         }
+        .combine(settings.allowedSenders) { s, senders -> s.copy(allowedSenders = senders) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     private val _wiped = MutableStateFlow(false)
@@ -124,6 +126,7 @@ class SettingsViewModel @Inject constructor(
     fun setMonthStartDay(day: Int) = viewModelScope.launch { settings.setMonthStartDay(day) }
     fun setIncomeAmount(source: IncomeSource, minor: Long) = viewModelScope.launch { income.setAmount(source, minor) }
     fun forgetLearned() = viewModelScope.launch { learned.forgetAll() }
+    fun setAllowedSenders(list: String) = viewModelScope.launch { settings.setAllowedSenders(list) }
     fun loadDemo() = viewModelScope.launch { demo.load() }
     fun clearDemo() = viewModelScope.launch { demo.clear() }
     private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
@@ -237,6 +240,25 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
         item {
             SectionCard(title = stringResource(R.string.settings_tracking)) {
                 ToggleRow(stringResource(R.string.setting_auto_record), stringResource(R.string.setting_auto_record_help), state.autoRecord, vm::setAutoRecord)
+                Spacer(Modifier.height(12.dp))
+                var editingSenders by remember { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().clickable { editingSenders = true }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.setting_senders), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            state.allowedSenders.ifBlank { stringResource(R.string.setting_senders_none) },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.allowedSenders.isBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                        Text(stringResource(R.string.setting_senders_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (editingSenders) {
+                    SendersDialog(state.allowedSenders, onDismiss = { editingSenders = false }) { vm.setAllowedSenders(it); editingSenders = false }
+                }
             }
         }
 
@@ -425,5 +447,28 @@ private fun DayPickerDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun SendersDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setting_senders)) },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(stringResource(R.string.setting_senders_dialog_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

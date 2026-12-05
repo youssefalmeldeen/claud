@@ -22,6 +22,7 @@ import com.cardsense.core.model.TransactionStatus
 import com.cardsense.core.model.TransactionType
 import com.cardsense.core.model.RawSmsStatus
 import com.cardsense.core.parse.Merchants
+import com.cardsense.core.parse.Senders
 import com.cardsense.core.time.Period
 import com.cardsense.data.db.BankDao
 import com.cardsense.data.db.BudgetDao
@@ -248,6 +249,13 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
     val notifyTransactions: Flow<Boolean> = store.data.map { it[NOTIFY_TXN] ?: true }
     val notifyBudget: Flow<Boolean> = store.data.map { it[NOTIFY_BUDGET] ?: true }
 
+    /** Only SMS from these senders are read (comma-separated). */
+    val allowedSenders: Flow<String> = store.data.map { it[SENDERS] ?: Senders.DEFAULT }
+
+    suspend fun setAllowedSenders(list: String) {
+        store.edit { it[SENDERS] = list.split(',').map { s -> s.trim() }.filter { s -> s.isNotEmpty() }.joinToString(", ") }
+    }
+
     override suspend fun autoRecord(): Boolean = autoRecord.first()
 
     /** Pay cycle: the nominal start day and the days a salary actually arrived. */
@@ -293,6 +301,7 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         val NOTIFY_TXN = booleanPreferencesKey("notify_transactions")
         val NOTIFY_BUDGET = booleanPreferencesKey("notify_budget")
         val MONTH_START = intPreferencesKey("month_start_day")
+        val SENDERS = stringPreferencesKey("allowed_senders")
         val SALARY_DATES = stringPreferencesKey("salary_dates")
     }
 }

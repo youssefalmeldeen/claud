@@ -254,4 +254,8 @@
     <string name="notif_bill_today_title">مستحقات %1$s اليوم</string>
     <string name="notif_bill_body">المتبقي %1$s · المتبقي من الحد الأدنى %2$s</string>
     <string name="notif_declined_at_title">تم رفض عملية دفع لدى %1$s</string>
+    <string name="setting_senders">قراءة الرسائل فقط من</string>
+    <string name="setting_senders_none">لا يوجد مرسل: لن تُقرأ أي رسالة</string>
+    <string name="setting_senders_help">رسائل أي مرسل آخر يتم تجاهلها ولا تُحفظ.</string>
+    <string name="setting_senders_dialog_help">أسماء المرسلين كما تظهر على هاتفك، مفصولة بفواصل، مثل Banque Misr, CIB</string>
 </resources>
